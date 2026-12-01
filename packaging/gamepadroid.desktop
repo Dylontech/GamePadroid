@@ -4,5 +4,5 @@ Name=GamePadroid
 Comment=Receptor de mando virtual para el teléfono
 Exec=GamePadroid
 Icon=gamepadroid
-Terminal=true
+Terminal=false
 Categories=Game;

@@ -22,7 +22,8 @@ import threading
 import time
 from collections.abc import Callable
 
-from backends import BackendError, create_backend
+from backends import BackendError
+from multiplayer import Players
 from protocol import (
     BUTTON_ORDER, DEFAULT_PORT, AXIS_MAX, GamepadState, ProtocolError,
     describe, pack, seq_is_newer, unpack,
@@ -45,6 +46,7 @@ def run_receiver(
     on_log: Callable[[str], None] | None = None,
     on_monitor: Callable[[str], None] | None = None,
     on_status: Callable[[str], None] | None = None,
+    on_players: Callable[[list], None] | None = None,
 ) -> int:
     def emit(message: str) -> None:
         if on_log is None:
@@ -56,91 +58,76 @@ def run_receiver(
         if on_status is not None:
             on_status(status)
 
-    try:
-        backend = create_backend(args.backend)
-    except BackendError as exc:
-        emit(f"ERROR: {exc}")
-        set_status("error")
-        return 1
-
+    players = Players(args.backend, args.timeout)
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         sock.bind((args.host, args.port))
     except OSError as exc:
+        sock.close()
         emit(f"ERROR: no se pudo abrir UDP {args.host}:{args.port} ({exc})")
-        backend.close()
         set_status("error")
         return 1
     sock.settimeout(0.1)
-
-    emit(f"Backend: {backend.name} | escuchando UDP {args.host}:{args.port} (Ctrl+C para salir)")
+    emit(f"Escuchando UDP {args.host}:{args.port} | hasta 4 mandos independientes")
     set_status("listening")
-
-    peer = None            # IP del emisor activo (evita que dos móviles se pisen)
-    last_seq = None
-    last_rx = time.monotonic()
-    neutral = True
-    last_print = 0.0
-    packets = dropped = 0
-
+    last_report = 0.0
+    previous_status = "listening"
+    rejected_until = {}
     try:
         while stop_event is None or not stop_event.is_set():
+            now = time.monotonic()
+            players.expire(now)
             try:
-                data, addr = sock.recvfrom(64)
+                data, address = sock.recvfrom(64)
             except socket.timeout:
                 data = None
-
-            now = time.monotonic()
-
             if data is not None:
                 try:
-                    seq, state = unpack(data)
-                except ProtocolError as exc:
-                    dropped += 1
-                    if args.verbose:
-                        emit(f"descartado de {addr[0]}: {exc}")
-                else:
-                    if peer is not None and addr[0] != peer:
-                        pass  # otro emisor mientras hay uno activo: se ignora
-                    elif last_seq is not None and peer == addr[0] and not seq_is_newer(seq, last_seq):
-                        dropped += 1  # duplicado / fuera de orden
-                    else:
-                        if peer is None:
-                            emit(f"Emisor conectado: {addr[0]}")
-                            set_status("connected")
-                        peer, last_seq, last_rx = addr[0], seq, now
-                        backend.update(state)
-                        neutral = state.is_neutral()
-                        packets += 1
-                        if args.monitor and now - last_print >= 1 / MONITOR_HZ:
-                            last_print = now
-                            line = describe(state)
-                            if on_log is None:
-                                sys.stdout.write("\r" + line.ljust(100))
-                                sys.stdout.flush()
-                            elif on_monitor is not None:
-                                on_monitor(line)
-                            else:
-                                on_log(line)
-
-            # Watchdog: si el emisor desaparece, soltar todo (evita botones "pegados")
-            if peer is not None and now - last_rx > args.timeout:
-                if not neutral:
-                    backend.update(GamepadState())
-                    neutral = True
+                    sequence, state = unpack(data)
+                except ProtocolError:
+                    continue
+                if now >= rejected_until.get(address, 0):
+                    try:
+                        is_new = address not in players.players
+                        slot = players.update(address, sequence, state, now)
+                        reply = f"GPAD:{slot}" if slot else "GPAD:FULL"
+                        if is_new and slot:
+                            emit(f"Mando {slot} conectado: {address[0]}:{address[1]}")
+                    except (BackendError, OSError) as exc:
+                        emit(f"ERROR creando/actualizando mando: {exc}")
+                        reply = "GPAD:ERROR"
+                    if reply in ("GPAD:FULL", "GPAD:ERROR"):
+                        rejected_until[address] = now + 2
+                    try:
+                        sock.sendto(reply.encode("ascii"), address)
+                    except OSError:
+                        pass
+            snapshot = players.snapshot()
+            status = "connected" if any(p["connected"] for p in snapshot) else "listening"
+            if status != previous_status:
+                set_status(status)
+                previous_status = status
+            if now - last_report >= 1 / MONITOR_HZ:
+                last_report = now
+                rejected_until = {a: t for a, t in rejected_until.items() if t > now}
+                if on_players:
+                    on_players(snapshot)
                 if args.monitor:
-                    if on_log is None:
-                        sys.stdout.write("\n")
-                emit(f"Emisor {peer} sin señal ({packets} paquetes, {dropped} descartados). Mando en neutro.")
-                set_status("listening")
-                peer, last_seq = None, None
+                    line = "\n".join(f"Mando {p['slot']}: {p['monitor']}" for p in snapshot)
+                    if on_monitor:
+                        on_monitor(line)
+                    elif line and on_log is None:
+                        print(line)
     except KeyboardInterrupt:
-        print()
         emit("Saliendo...")
     finally:
-        backend.close()
-        sock.close()
-        set_status("stopped")
+        try:
+            players.close()
+        finally:
+            sock.close()
+            if on_players:
+                on_players([])
+            set_status("stopped")
     return 0
 
 

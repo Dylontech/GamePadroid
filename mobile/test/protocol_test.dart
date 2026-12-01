@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamepadroid/gamepad.dart';
 
@@ -42,6 +43,7 @@ void main() {
         Datagram? packet;
         while ((packet = receiver.receive()) != null) {
           packets.add(packet!.data);
+          receiver.send(utf8.encode('GPAD:1'), packet.address, packet.port);
         }
       }
     });

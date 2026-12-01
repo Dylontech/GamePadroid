@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:convert';
 
 class PadState {
   int buttons = 0, lt = 0, rt = 0, lx = 0, ly = 0, rx = 0, ry = 0;
@@ -31,6 +32,8 @@ class PadSender {
   Timer? _timer;
   InternetAddress? _host;
   int _port = 9876, _sequence = 0;
+  int? player;
+  DateTime? _lastReply;
   void Function(String)? onError;
   bool get active => _socket != null;
 
@@ -47,16 +50,73 @@ class PadSender {
     }
     _host = address;
     _port = port;
-    _socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-    _socket!.listen((_) {}, onError: (Object error) => _failed(error));
-    _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => send());
+    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    _socket = socket;
+    final confirmed = Completer<void>();
+    socket.listen(
+      (event) {
+        if (event != RawSocketEvent.read || _socket != socket) return;
+        Datagram? packet;
+        while ((packet = socket.receive()) != null) {
+          if (packet!.address.address != address.address ||
+              packet.port != port) {
+            continue;
+          }
+          final reply = utf8.decode(packet.data, allowMalformed: true);
+          final slot = reply.startsWith('GPAD:')
+              ? int.tryParse(reply.substring(5))
+              : null;
+          if (slot != null && slot >= 1 && slot <= 4) {
+            player = slot;
+            _lastReply = DateTime.now();
+            if (!confirmed.isCompleted) confirmed.complete();
+          } else if (!confirmed.isCompleted &&
+              (reply == 'GPAD:FULL' || reply == 'GPAD:ERROR')) {
+            confirmed.completeError(
+              FormatException(
+                reply == 'GPAD:FULL'
+                    ? 'El PC ya tiene cuatro mandos. Espera a que se libere uno.'
+                    : 'El PC no pudo crear el mando. Revisa el controlador y los permisos en el PC.',
+              ),
+            );
+          }
+        }
+      },
+      onError: (Object error) {
+        if (!confirmed.isCompleted) confirmed.completeError(error);
+        if (_socket == socket) _failed(error);
+      },
+    );
+    _timer = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (_lastReply != null &&
+          DateTime.now().difference(_lastReply!) > const Duration(seconds: 4)) {
+        _failed('El PC dejó de responder. Vuelve a conectar.');
+      } else {
+        send();
+      }
+    });
     send();
+    try {
+      await confirmed.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () {
+          throw const FormatException(
+            'El PC no responde. Inicia el receptor, comprueba la red y permite el puerto UDP en el firewall.',
+          );
+        },
+      );
+    } catch (_) {
+      if (_socket == socket) stop();
+      rethrow;
+    }
   }
 
   void _failed(Object error) {
     _timer?.cancel();
     _socket?.close();
     _socket = null;
+    player = null;
+    _lastReply = null;
     state.reset();
     onError?.call('No se pudo enviar: $error');
   }
@@ -80,5 +140,7 @@ class PadSender {
     neutral();
     _socket?.close();
     _socket = null;
+    player = null;
+    _lastReply = null;
   }
 }

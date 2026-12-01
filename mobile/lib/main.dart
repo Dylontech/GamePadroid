@@ -2,6 +2,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'gamepad.dart';
+import 'control_surface.dart';
+import 'pairing.dart';
+import 'qr_scanner.dart';
 
 const ink = Color(0xff101522);
 const panel = Color(0xff20293d);
@@ -53,6 +56,7 @@ class _ControllerPageState extends State<ControllerPage>
   bool editing = true, busy = false;
   String? error;
   int generation = 0;
+  int editRequest = 0;
 
   @override
   void initState() {
@@ -121,6 +125,17 @@ class _ControllerPageState extends State<ControllerPage>
     }
   }
 
+  Future<void> scanQr() async {
+    sender.stop();
+    final address = await Navigator.of(context).push<PairingAddress>(
+      MaterialPageRoute(builder: (_) => const QrScannerPage()),
+    );
+    if (!mounted || address == null) return;
+    host.text = address.host;
+    port.text = address.port.toString();
+    await connect();
+  }
+
   Widget button(
     String label,
     int bit, {
@@ -164,289 +179,326 @@ class _ControllerPageState extends State<ControllerPage>
       child: Stack(
         children: [
           const Positioned.fill(child: CustomPaint(painter: PixelBackdrop())),
-          Center(
-            child: FittedBox(
-              child: SizedBox(
-                width: 900,
-                height: 410,
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.videogame_asset,
-                            color: mint,
-                            size: 30,
-                          ),
-                          const SizedBox(width: 12),
-                          const Text(
-                            'GAMEPADROID',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 23,
-                              letterSpacing: 3,
+          LayoutBuilder(
+            builder: (context, constraints) => SizedBox(
+              width: constraints.maxWidth,
+              height: constraints.maxHeight,
+              child: FittedBox(
+                child: SizedBox(
+                  width: math.max(
+                    900,
+                    constraints.maxWidth * 410 / constraints.maxHeight,
+                  ),
+                  height: 410,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.videogame_asset,
+                              color: mint,
+                              size: 30,
                             ),
-                          ),
-                          const SizedBox(width: 14),
-                          const Text(
-                            'POCKET ARCADE',
-                            style: TextStyle(
-                              color: edge,
-                              fontSize: 11,
-                              letterSpacing: 2,
-                            ),
-                          ),
-                          const Spacer(),
-                          Container(
-                            width: 8,
-                            height: 8,
-                            color: sender.active ? mint : edge,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            sender.active ? 'ENVIANDO' : 'MODO PRUEBA',
-                            style: TextStyle(
-                              color: sender.active ? mint : paper,
-                              fontSize: 11,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          IconButton(
-                            tooltip: 'Configurar conexión',
-                            onPressed: () {
-                              sender.stop();
-                              setState(() {
-                                editing = true;
-                                generation++;
-                              });
-                            },
-                            icon: const Icon(Icons.settings, size: 22),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: panel,
-                            border: Border.all(color: edge, width: 3),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black,
-                                offset: Offset(0, 7),
+                            const SizedBox(width: 12),
+                            const Text(
+                              'GAMEPADROID',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 23,
+                                letterSpacing: 3,
                               ),
-                            ],
-                          ),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 20,
-                            vertical: 12,
-                          ),
-                          child: Column(
-                            key: ValueKey(generation),
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Row(
-                                    children: [
-                                      trigger('LT', true),
-                                      const SizedBox(width: 12),
-                                      button('LB', 4, width: 98, height: 44),
-                                    ],
-                                  ),
-                                  const Text(
-                                    '01  /  PLAYER',
-                                    style: TextStyle(
-                                      color: mint,
-                                      fontSize: 12,
-                                      letterSpacing: 2,
-                                    ),
-                                  ),
-                                  Row(
-                                    children: [
-                                      button('RB', 5, width: 98, height: 44),
-                                      const SizedBox(width: 12),
-                                      trigger('RT', false),
-                                    ],
-                                  ),
-                                ],
+                            ),
+                            const SizedBox(width: 14),
+                            const Text(
+                              'POCKET ARCADE',
+                              style: TextStyle(
+                                color: edge,
+                                fontSize: 11,
+                                letterSpacing: 2,
                               ),
-                              const SizedBox(height: 12),
-                              Expanded(
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    AnalogStick(
-                                      label: 'L',
-                                      onChange: (offset) {
-                                        sender.state.lx = (offset.dx * 32767)
-                                            .round();
-                                        sender.state.ly = (-offset.dy * 32767)
-                                            .round();
-                                        sender.send();
-                                      },
-                                    ),
-                                    SizedBox(
-                                      width: 150,
-                                      height: 150,
-                                      child: Stack(
-                                        children: [
-                                          Positioned(
-                                            left: 50,
-                                            top: 0,
-                                            child: button('↑', 11, width: 48),
-                                          ),
-                                          Positioned(
-                                            left: 0,
-                                            top: 50,
-                                            child: button('←', 13, width: 48),
-                                          ),
-                                          Positioned(
-                                            left: 100,
-                                            top: 50,
-                                            child: button('→', 14, width: 48),
-                                          ),
-                                          Positioned(
-                                            left: 50,
-                                            top: 100,
-                                            child: button('↓', 12, width: 48),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        const SizedBox(
-                                          width: 80,
-                                          height: 48,
-                                          child: CustomPaint(
-                                            painter: PixelAlien(),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 14),
-                                        button(
-                                          'HOME',
-                                          8,
-                                          width: 68,
-                                          height: 32,
-                                          color: mint,
-                                        ),
-                                        const SizedBox(height: 12),
-                                        Row(
-                                          children: [
-                                            button(
-                                              'L3',
-                                              9,
-                                              width: 42,
-                                              height: 32,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            button(
-                                              'R3',
-                                              10,
-                                              width: 42,
-                                              height: 32,
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    AnalogStick(
-                                      label: 'R',
-                                      onChange: (offset) {
-                                        sender.state.rx = (offset.dx * 32767)
-                                            .round();
-                                        sender.state.ry = (-offset.dy * 32767)
-                                            .round();
-                                        sender.send();
-                                      },
-                                    ),
-                                    SizedBox(
-                                      width: 150,
-                                      height: 150,
-                                      child: Stack(
-                                        children: [
-                                          Positioned(
-                                            left: 50,
-                                            top: 0,
-                                            child: button(
-                                              'Y',
-                                              3,
-                                              width: 48,
-                                              color: const Color(0xffffd36d),
-                                            ),
-                                          ),
-                                          Positioned(
-                                            left: 0,
-                                            top: 50,
-                                            child: button(
-                                              'X',
-                                              2,
-                                              width: 48,
-                                              color: const Color(0xff79baff),
-                                            ),
-                                          ),
-                                          Positioned(
-                                            left: 100,
-                                            top: 50,
-                                            child: button(
-                                              'B',
-                                              1,
-                                              width: 48,
-                                              color: const Color(0xffff868a),
-                                            ),
-                                          ),
-                                          Positioned(
-                                            left: 50,
-                                            top: 100,
-                                            child: button(
-                                              'A',
-                                              0,
-                                              width: 48,
-                                              color: mint,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
+                            ),
+                            const Spacer(),
+                            Container(
+                              width: 8,
+                              height: 8,
+                              color: sender.active ? mint : edge,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              sender.active
+                                  ? 'MANDO ${sender.player ?? "…"}'
+                                  : 'MODO PRUEBA',
+                              style: TextStyle(
+                                color: sender.active ? mint : paper,
+                                fontSize: 11,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            IconButton(
+                              tooltip: 'Ajustes',
+                              onPressed: () {
+                                sender.stop();
+                                setState(() {
+                                  editing = true;
+                                  generation++;
+                                });
+                              },
+                              icon: const Icon(Icons.settings, size: 22),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Expanded(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: panel,
+
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Colors.black,
+                                  offset: Offset(0, 7),
                                 ),
-                              ),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  button('SELECT', 6, width: 90, height: 30),
-                                  const SizedBox(width: 24),
-                                  button('START', 7, width: 90, height: 30),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 0,
+                              vertical: 12,
+                            ),
+                            child: ControlSurface(
+                              editRequest: editRequest,
+                              generation: generation,
+                              onEdit: sender.neutral,
+                              controls: [
+                                ControlItem(
+                                  'LT',
+                                  const Rect.fromLTWH(0, 0, 98, 44),
+                                  trigger('LT', true),
+                                ),
+                                ControlItem(
+                                  'RT',
+                                  const Rect.fromLTWH(722, 0, 98, 44),
+                                  trigger('RT', false),
+                                ),
+                                ControlItem(
+                                  'LB',
+                                  const Rect.fromLTWH(110, 0, 98, 44),
+                                  button(
+                                    'LB',
+                                    4,
+                                    width: 98,
+                                    height: 44,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  'RB',
+                                  const Rect.fromLTWH(612, 0, 98, 44),
+                                  button(
+                                    'RB',
+                                    5,
+                                    width: 98,
+                                    height: 44,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  '↑',
+                                  const Rect.fromLTWH(220, 60, 48, 48),
+                                  button(
+                                    '↑',
+                                    11,
+                                    width: 48,
+                                    height: 48,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  '←',
+                                  const Rect.fromLTWH(170, 110, 48, 48),
+                                  button(
+                                    '←',
+                                    13,
+                                    width: 48,
+                                    height: 48,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  '→',
+                                  const Rect.fromLTWH(270, 110, 48, 48),
+                                  button(
+                                    '→',
+                                    14,
+                                    width: 48,
+                                    height: 48,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  '↓',
+                                  const Rect.fromLTWH(220, 160, 48, 48),
+                                  button(
+                                    '↓',
+                                    12,
+                                    width: 48,
+                                    height: 48,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  'Y',
+                                  const Rect.fromLTWH(720, 60, 48, 48),
+                                  button(
+                                    'Y',
+                                    3,
+                                    width: 48,
+                                    height: 48,
+                                    color: const Color(0xffffd36d),
+                                  ),
+                                ),
+                                ControlItem(
+                                  'X',
+                                  const Rect.fromLTWH(670, 110, 48, 48),
+                                  button(
+                                    'X',
+                                    2,
+                                    width: 48,
+                                    height: 48,
+                                    color: const Color(0xff79baff),
+                                  ),
+                                ),
+                                ControlItem(
+                                  'B',
+                                  const Rect.fromLTWH(770, 110, 48, 48),
+                                  button(
+                                    'B',
+                                    1,
+                                    width: 48,
+                                    height: 48,
+                                    color: const Color(0xffff868a),
+                                  ),
+                                ),
+                                ControlItem(
+                                  'A',
+                                  const Rect.fromLTWH(720, 160, 48, 48),
+                                  button(
+                                    'A',
+                                    0,
+                                    width: 48,
+                                    height: 48,
+                                    color: mint,
+                                  ),
+                                ),
+                                ControlItem(
+                                  'HOME',
+                                  const Rect.fromLTWH(376, 90, 68, 32),
+                                  button(
+                                    'HOME',
+                                    8,
+                                    width: 68,
+                                    height: 32,
+                                    color: mint,
+                                  ),
+                                ),
+                                ControlItem(
+                                  'L3',
+                                  const Rect.fromLTWH(364, 140, 42, 32),
+                                  button(
+                                    'L3',
+                                    9,
+                                    width: 42,
+                                    height: 32,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  'R3',
+                                  const Rect.fromLTWH(414, 140, 42, 32),
+                                  button(
+                                    'R3',
+                                    10,
+                                    width: 42,
+                                    height: 32,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  'SELECT',
+                                  const Rect.fromLTWH(308, 220, 90, 30),
+                                  button(
+                                    'SELECT',
+                                    6,
+                                    width: 90,
+                                    height: 30,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  'START',
+                                  const Rect.fromLTWH(422, 220, 90, 30),
+                                  button(
+                                    'START',
+                                    7,
+                                    width: 90,
+                                    height: 30,
+                                    color: paper,
+                                  ),
+                                ),
+                                ControlItem(
+                                  'L',
+                                  const Rect.fromLTWH(0, 60, 140, 140),
+                                  AnalogStick(
+                                    label: 'L',
+                                    onChange: (offset) {
+                                      sender.state.lx = (offset.dx * 32767)
+                                          .round();
+                                      sender.state.ly = (-offset.dy * 32767)
+                                          .round();
+                                      sender.send();
+                                    },
+                                  ),
+                                ),
+                                ControlItem(
+                                  'R',
+                                  const Rect.fromLTWH(510, 60, 140, 140),
+                                  AnalogStick(
+                                    label: 'R',
+                                    onChange: (offset) {
+                                      sender.state.rx = (offset.dx * 32767)
+                                          .round();
+                                      sender.state.ry = (-offset.dy * 32767)
+                                          .round();
+                                      sender.send();
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 15),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            sender.active
-                                ? '${host.text} : ${port.text}'
-                                : 'PRUEBA LOS CONTROLES • CONECTA TU PC EN AJUSTES',
-                            style: const TextStyle(color: paper, fontSize: 10),
-                          ),
-                          const Text(
-                            'WIFI / UDP  •  60 HZ',
-                            style: TextStyle(color: edge, fontSize: 10),
-                          ),
-                        ],
-                      ),
-                    ],
+                        const SizedBox(height: 15),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              sender.active
+                                  ? '${host.text} : ${port.text}'
+                                  : 'PRUEBA LOS CONTROLES • CONECTA TU PC EN AJUSTES',
+                              style: const TextStyle(
+                                color: paper,
+                                fontSize: 10,
+                              ),
+                            ),
+                            const Text(
+                              'WIFI / UDP  •  60 HZ',
+                              style: TextStyle(color: edge, fontSize: 10),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -476,19 +528,35 @@ class _ControllerPageState extends State<ControllerPage>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const Text(
-                            'INSERT CONNECTION_',
+                            'AJUSTES',
                             style: TextStyle(
                               color: mint,
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
+                          TextButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () => setState(() {
+                                    editing = false;
+                                    editRequest++;
+                                  }),
+                            icon: const Icon(Icons.open_with),
+                            label: const Text('EDITAR CONTROLES'),
+                          ),
                           const SizedBox(height: 10),
                           const Text(
-                            'Android + PC en la misma red Wi-Fi.\nInicia el receptor y escribe la IP del PC.',
+                            'Android + PC en la misma red Wi-Fi.\nInicia el receptor y escanea su QR o escribe la IP.',
                             style: TextStyle(fontSize: 12, height: 1.6),
                           ),
                           const SizedBox(height: 16),
+                          FilledButton.icon(
+                            onPressed: busy ? null : scanQr,
+                            icon: const Icon(Icons.qr_code_scanner),
+                            label: const Text('ESCANEAR QR'),
+                          ),
+                          const SizedBox(height: 12),
                           Row(
                             children: [
                               Expanded(
@@ -532,7 +600,7 @@ class _ControllerPageState extends State<ControllerPage>
                             ),
                           const SizedBox(height: 12),
                           const Text(
-                            'El envío UDP no confirma recepción. Comprueba los controles en el monitor del PC.',
+                            'El PC confirmará tu número de mando. Cada teléfono controla un mando independiente (máximo 4).',
                             style: TextStyle(
                               color: Color(0xffa2adc1),
                               fontSize: 11,

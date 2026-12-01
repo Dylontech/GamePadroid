@@ -15,13 +15,17 @@ import socket
 import threading
 import time
 import webbrowser
+from urllib.parse import urlparse, parse_qs
+from io import BytesIO
+import qrcode
+import qrcode.image.svg
 from collections import deque
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from protocol import DEFAULT_PORT
-from receptor import run_receiver
+from controller import ReceiverController
 
 WEB_HOST = "127.0.0.1"
 WEB_PORT = 8765
@@ -149,6 +153,16 @@ PAGE = r"""<!doctype html>
       <p class="help">El teléfono y el PC deben estar en la misma red Wi-Fi. Permite el puerto UDP en el firewall si hace falta.</p>
     </section>
     <section class="card">
+      <h2>Conectar teléfonos por QR</h2>
+      <p class="help">Inicia el receptor y escanea este código en cada teléfono. Hasta 4 mandos independientes en la misma red Wi-Fi.</p>
+      <label for="qr-host">Dirección del PC (elige la de tu Wi-Fi o Ethernet)</label>
+      <select id="qr-host" onchange="updateQR()"></select>
+      <p id="qr-help" class="help">Inicia el receptor en 0.0.0.0 para conectar teléfonos.</p>
+      <img id="qr" alt="QR para conectar a GamePadroid" width="240" height="240" hidden style="background:white;max-width:100%;image-rendering:pixelated">
+      <h2>Mandos conectados</h2>
+      <div id="players" class="help">Ninguno conectado.</div>
+    </section>
+    <section class="card">
       <h2>Lectura del mando</h2>
       <pre id="monitor" class="monitor">Esperando conexión del teléfono…</pre>
     </section>
@@ -160,6 +174,22 @@ PAGE = r"""<!doctype html>
   <script>
     const $ = (id) => document.getElementById(id);
     let lastLogs = [];
+    let receiverStatus = null;
+    let qrKey = '';
+    function updateQR() {
+      const data = receiverStatus;
+      const host = $('qr-host').value;
+      const ready = data && ['listening', 'connected'].includes(data.status) && host;
+      $('qr').hidden = !ready;
+      $('qr-help').textContent = ready
+        ? 'En Android pulsa ESCANEAR QR. Cada teléfono recibirá su número de mando.'
+        : 'Inicia el receptor en 0.0.0.0 para conectar teléfonos.';
+      const key = ready ? `${host}:${data.port}` : '';
+      if (key !== qrKey) {
+        qrKey = key;
+        if (ready) $('qr').src = `/api/qr?host=${encodeURIComponent(host)}`;
+      }
+    }
     async function request(path, body) {
       const response = await fetch(path, {
         method: body ? 'POST' : 'GET',
@@ -171,6 +201,19 @@ PAGE = r"""<!doctype html>
       return data;
     }
     function render(data) {
+      receiverStatus = data;
+      const hosts = (data.host === '0.0.0.0' ? data.ips : [data.host])
+        .filter(ip => ip !== '0.0.0.0' && !ip.startsWith('127.'));
+      const select = $('qr-host');
+      if (JSON.stringify([...select.options].map(o => o.value)) !== JSON.stringify(hosts)) {
+        const old = select.value;
+        select.replaceChildren(...hosts.map(ip => new Option(ip, ip)));
+        if (hosts.includes(old)) select.value = old;
+      }
+      updateQR();
+      $('players').textContent = data.players.length ? data.players.map(p =>
+        `Mando ${p.slot} · ${p.ip} · ${p.connected ? 'Conectado' : 'Sin señal (en neutro)'}`
+      ).join(' | ') : 'Ninguno conectado.';
       const names = {
         stopped: 'Detenido', starting: 'Iniciando…', listening: 'Esperando teléfono',
         connected: 'Teléfono conectado', stopping: 'Deteniendo…', error: 'Error'
@@ -229,115 +272,6 @@ PAGE = r"""<!doctype html>
 """
 
 
-def local_ipv4_addresses() -> list[str]:
-    addresses: list[str] = []
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as route_socket:
-            route_socket.connect(("192.0.2.1", 9))
-            primary = route_socket.getsockname()[0]
-        if not ipaddress.ip_address(primary).is_loopback:
-            addresses.append(primary)
-    except OSError:
-        pass
-
-    try:
-        for result in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            address = result[4][0]
-            if not ipaddress.ip_address(address).is_loopback and address not in addresses:
-                addresses.append(address)
-    except OSError:
-        pass
-    return addresses
-
-
-class ReceiverController:
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._thread: threading.Thread | None = None
-        self._stop_event: threading.Event | None = None
-        self._status = "stopped"
-        self._host = "0.0.0.0"
-        self._port = DEFAULT_PORT
-        self._backend: str | None = None
-        self._logs: deque[str] = deque(maxlen=200)
-        self._monitor: str | None = None
-
-    def snapshot(self) -> dict[str, Any]:
-        with self._lock:
-            return {
-                "status": self._status,
-                "host": self._host,
-                "port": self._port,
-                "backend": self._backend,
-                "logs": list(self._logs),
-                "monitor": self._monitor,
-                "ips": local_ipv4_addresses(),
-            }
-
-    def start(self, host: str, port: int, backend: str) -> bool:
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                return False
-            self._host, self._port, self._backend = host, port, backend
-            self._status = "starting"
-            self._logs.clear()
-            self._monitor = None
-            self._stop_event = threading.Event()
-            args = argparse.Namespace(
-                host=host,
-                port=port,
-                backend=backend,
-                monitor=True,
-                timeout=1.0,
-                verbose=False,
-            )
-            self._thread = threading.Thread(
-                target=self._run,
-                args=(args, self._stop_event),
-                name="gamepadroid-receiver",
-                daemon=True,
-            )
-            self._thread.start()
-            return True
-
-    def stop(self) -> None:
-        with self._lock:
-            if self._thread is not None and self._thread.is_alive():
-                self._status = "stopping"
-                if self._stop_event is not None:
-                    self._stop_event.set()
-
-    def _append_log(self, message: str) -> None:
-        with self._lock:
-            self._logs.append(f"[{time.strftime('%H:%M:%S')}] {message}")
-
-    def _set_status(self, status: str) -> None:
-        with self._lock:
-            self._status = status
-
-    def _run(self, args: argparse.Namespace, stop_event: threading.Event) -> None:
-        try:
-            result = run_receiver(
-                args,
-                stop_event=stop_event,
-                on_log=self._append_log,
-                on_monitor=self._set_monitor,
-                on_status=self._set_status,
-            )
-        except Exception as exc:
-            self._append_log(f"ERROR: {exc}")
-            self._set_status("error")
-        else:
-            if result != 0:
-                self._set_status("error")
-            else:
-                with self._lock:
-                    if self._status != "error":
-                        self._status = "stopped"
-
-    def _set_monitor(self, message: str) -> None:
-        with self._lock:
-            self._monitor = message
 
 
 CONTROLLER = ReceiverController()
@@ -363,7 +297,23 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._send(status, body, "application/json; charset=utf-8")
 
     def do_GET(self) -> None:
-        if self.path == "/":
+        if urlparse(self.path).path == "/api/qr":
+            status = CONTROLLER.snapshot()
+            host = parse_qs(urlparse(self.path).query).get("host", [""])[0]
+            allowed = status["ips"] if status["host"] == "0.0.0.0" else [status["host"]]
+            if host not in allowed or status["status"] not in ("listening", "connected"):
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Inicia el receptor y selecciona una IP local."})
+                return
+            address = ipaddress.ip_address(host)
+            if address.is_loopback or address.is_unspecified:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Usa una IP accesible desde el teléfono."})
+                return
+            payload = f"gamepadroid://connect?version=1&host={host}&port={status['port']}"
+            qr = qrcode.make(payload, image_factory=qrcode.image.svg.SvgPathImage, border=4)
+            output = BytesIO()
+            qr.save(output)
+            self._send(HTTPStatus.OK, output.getvalue(), "image/svg+xml")
+        elif self.path == "/":
             self._send(HTTPStatus.OK, PAGE.encode("utf-8"), "text/html; charset=utf-8")
         elif self.path == "/api/status":
             self._send_json(HTTPStatus.OK, CONTROLLER.snapshot())
@@ -419,6 +369,10 @@ class RequestHandler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
+    global WEB_PORT
+    parser = argparse.ArgumentParser(description="Interfaz local de GamePadroid")
+    parser.add_argument("--web-port", type=int, default=WEB_PORT)
+    WEB_PORT = parser.parse_args().web_port
     server = ThreadingHTTPServer((WEB_HOST, WEB_PORT), RequestHandler)
     server.daemon_threads = True
     url = f"http://{WEB_HOST}:{WEB_PORT}"

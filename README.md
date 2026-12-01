@@ -1,10 +1,14 @@
 # GamePadroid para PC
 
 El receptor se distribuye como **AppImage para Linux x86_64** y **EXE portable
-para Windows x64**, con Python y las dependencias incluidos. Al abrirlo aparece
-una consola y se abre la interfaz en el navegador en http://127.0.0.1:8765.
-Mantén la consola abierta mientras juegas; usa Ctrl+C en ella para salir.
-Cerrar la pestaña del navegador no cierra el receptor.
+para Windows x64**, con Python, Qt y las dependencias incluidos. Al abrirlo
+aparece una ventana de escritorio propia, sin navegador ni servidor HTTP.
+Desde esa ventana puedes iniciar o detener el receptor, mostrar el QR y ver
+los cuatro mandos y sus controles. Cerrar la ventana detiene el receptor y
+libera los mandos virtuales. Windows abre la aplicación sin consola.
+
+La interfaz web anterior sigue disponible opcionalmente ejecutando
+`python interfaz.py`; los paquetes de escritorio utilizan `desktop.py`.
 
 ## Obtener los paquetes
 
@@ -36,6 +40,27 @@ el sistema donde se construya; para distribuir usa el de GitHub Actions.
 Conecta el móvil y el PC a la misma red y usa en el teléfono la IP indicada por
 la interfaz. La opción «Solo diagnóstico» funciona sin controlador virtual.
 
+## QR y varios jugadores
+
+Actualiza tanto el receptor de PC como la app Android. Inicia el receptor en
+`0.0.0.0`, elige en «Conectar teléfonos por QR» la IP de tu Wi-Fi/Ethernet y
+pulsa **ESCANEAR QR** en cada teléfono. El mismo QR sirve para todos.
+El código contiene la dirección y el puerto del receptor; no necesita Internet.
+Si cambias de red o puerto, vuelve a escanear el QR actualizado.
+
+Cada conexión UDP crea un mando virtual independiente (máximo cuatro).
+Android muestra el número asignado solo después de recibir respuesta del PC;
+la conexión manual también recibe esta confirmación. Los números identifican
+las conexiones en GamePadroid; el juego puede ordenar los mandos de otra forma.
+El juego debe admitir multijugador local y varios mandos.
+
+Si un teléfono deja de enviar durante un segundo, su mando queda en neutro.
+El dispositivo se conserva diez segundos para cortes breves de Wi-Fi y luego
+se elimina, liberando una plaza. Android avisa si el PC deja de responder.
+Las redes de invitados con aislamiento y los firewalls pueden bloquear UDP:
+permite el puerto del receptor en la red privada. El QR facilita introducir la
+dirección; no constituye autenticación. Usa una red de confianza.
+
 ## Compilar localmente
 
 Compila cada formato en su propio sistema operativo, con Python 3.12 y un
@@ -58,4 +83,5 @@ python scripts/smoke-desktop.py
 ```
 
 Los paquetes quedan en `dist/`. La prueba abre el paquete y verifica la interfaz
-HTTP y el arranque del receptor en modo diagnóstico; no requiere hardware.
+nativa, el QR, cuatro conexiones UDP y el cierre en modo diagnóstico; no
+requiere hardware. En Linux esta prueba usa Qt en modo `offscreen`.

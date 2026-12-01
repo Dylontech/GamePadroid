@@ -17,13 +17,14 @@ def main():
     windows = sys.platform == "win32"
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-        "--name", "GamePadroid", "--console",
+        "--name", "GamePadroid", "--windowed",
+        "--add-data", str(ROOT / "packaging/gamepadroid.png") + os.pathsep + "packaging",
         "--distpath", str(ROOT / "build/frozen"),
         "--workpath", str(ROOT / "build/pyinstaller"),
         "--specpath", str(ROOT / "build"),
         "--onefile" if windows else "--onedir",
         "--collect-all", "vgamepad" if windows else "evdev",
-        str(ROOT / "interfaz.py"),
+        str(ROOT / "desktop.py"),
     ]
     subprocess.run(command, cwd=ROOT, check=True)
     output = ROOT / "dist"
@@ -44,10 +45,13 @@ def main():
     launcher = appdir / "AppRun"
     launcher.write_text('#!/bin/sh\nAPPDIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\nexec "$APPDIR/usr/bin/GamePadroid" "$@"\n')
     launcher.chmod(0o755)
+    staged = ROOT / "build/GamePadroid-new.AppImage"
+    runtime = os.environ.get("APPIMAGE_RUNTIME")
     subprocess.run(
-        [tool, "--appimage-extract-and-run", str(appdir), str(output / "GamePadroid-Linux-x86_64.AppImage")],
+        [tool, "--appimage-extract-and-run", *(["--runtime-file", runtime] if runtime else []), str(appdir), str(staged)],
         env={**os.environ, "ARCH": "x86_64"}, check=True,
     )
+    staged.replace(output / "GamePadroid-Linux-x86_64.AppImage")
 
 
 if __name__ == "__main__":
