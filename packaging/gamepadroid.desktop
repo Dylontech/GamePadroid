@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GamePadroid
+Comment=Receptor de mando virtual para el teléfono
+Exec=GamePadroid
+Icon=gamepadroid
+Terminal=true
+Categories=Game;
