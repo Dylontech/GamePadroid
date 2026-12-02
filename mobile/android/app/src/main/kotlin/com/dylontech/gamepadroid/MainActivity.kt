@@ -8,6 +8,23 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val preferences = getSharedPreferences("controller_layout", MODE_PRIVATE)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gamepadroid/appearance")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "load" -> result.success(preferences.getString("appearance_v1", null))
+                    "save" -> {
+                        val style = call.arguments as? String
+                        if (style !in listOf("arcade", "xbox", "minimal", "apple", "play")) {
+                            result.error("INVALID", "Unknown appearance", null)
+                        } else if (preferences.edit().putString("appearance_v1", style).commit()) {
+                            result.success(null)
+                        } else {
+                            result.error("SAVE_FAILED", "Could not save appearance", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gamepadroid/layout")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

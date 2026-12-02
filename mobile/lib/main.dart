@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'gamepad.dart';
+import 'controller_style.dart';
 import 'control_surface.dart';
 import 'pairing.dart';
 import 'qr_scanner.dart';
@@ -57,11 +58,55 @@ class _ControllerPageState extends State<ControllerPage>
   String? error;
   int generation = 0;
   int editRequest = 0;
+  static const appearanceStorage = MethodChannel('gamepadroid/appearance');
+  ControllerStyle appearance = ControllerStyle.arcade;
+  bool appearanceLoading = true, appearanceSaving = false;
+
+  Future<void> loadAppearance() async {
+    try {
+      final name = await appearanceStorage.invokeMethod<String>('load');
+      if (mounted) {
+        setState(
+          () => appearance = ControllerStyle.values.firstWhere(
+            (style) => style.name == name,
+            orElse: () => ControllerStyle.arcade,
+          ),
+        );
+      }
+    } catch (_) {
+      // Preferences may be unavailable; keep the default.
+    } finally {
+      if (mounted) setState(() => appearanceLoading = false);
+    }
+  }
+
+  Future<void> changeAppearance(ControllerStyle value) async {
+    sender.neutral();
+    setState(() {
+      appearance = value;
+      appearanceSaving = true;
+      generation++;
+    });
+    try {
+      await appearanceStorage.invokeMethod<void>('save', value.name);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Apariencia aplicada, pero no se pudo guardar.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => appearanceSaving = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    loadAppearance();
     sender.onError = (message) {
       if (mounted) {
         setState(() {
@@ -143,6 +188,7 @@ class _ControllerPageState extends State<ControllerPage>
     double width = 56,
     double height = 48,
   }) => TouchKey(
+    appearance: appearance,
     label: label,
     color: color,
     width: width,
@@ -158,6 +204,7 @@ class _ControllerPageState extends State<ControllerPage>
   );
 
   Widget trigger(String label, bool left) => TouchKey(
+    appearance: appearance,
     label: label,
     width: 98,
     height: 44,
@@ -253,7 +300,10 @@ class _ControllerPageState extends State<ControllerPage>
                         Expanded(
                           child: Container(
                             decoration: BoxDecoration(
-                              color: panel,
+                              color: appearance.surface,
+                              borderRadius: BorderRadius.circular(
+                                appearance == ControllerStyle.arcade ? 0 : 28,
+                              ),
 
                               boxShadow: const [
                                 BoxShadow(
@@ -450,6 +500,7 @@ class _ControllerPageState extends State<ControllerPage>
                                   'L',
                                   const Rect.fromLTWH(0, 60, 140, 140),
                                   AnalogStick(
+                                    appearance: appearance,
                                     label: 'L',
                                     onChange: (offset) {
                                       sender.state.lx = (offset.dx * 32767)
@@ -464,6 +515,7 @@ class _ControllerPageState extends State<ControllerPage>
                                   'R',
                                   const Rect.fromLTWH(510, 60, 140, 140),
                                   AnalogStick(
+                                    appearance: appearance,
                                     label: 'R',
                                     onChange: (offset) {
                                       sender.state.rx = (offset.dx * 32767)
@@ -534,6 +586,28 @@ class _ControllerPageState extends State<ControllerPage>
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
                             ),
+                          ),
+                          const SizedBox(height: 16),
+                          DropdownButtonFormField<ControllerStyle>(
+                            key: ValueKey(appearance),
+                            initialValue: appearance,
+                            decoration: const InputDecoration(
+                              labelText: 'Apariencia del control',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: [
+                              for (final style in ControllerStyle.values)
+                                DropdownMenuItem(
+                                  value: style,
+                                  child: Text(style.title),
+                                ),
+                            ],
+                            onChanged:
+                                busy || appearanceLoading || appearanceSaving
+                                ? null
+                                : (value) {
+                                    if (value != null) changeAppearance(value);
+                                  },
                           ),
                           TextButton.icon(
                             onPressed: busy
@@ -643,12 +717,14 @@ class TouchKey extends StatefulWidget {
     required this.label,
     required this.onChange,
     this.color = paper,
+    this.appearance = ControllerStyle.arcade,
     this.width = 56,
     this.height = 48,
   });
   final String label;
   final ValueChanged<bool> onChange;
   final Color color;
+  final ControllerStyle appearance;
   final double width, height;
   @override
   State<TouchKey> createState() => _TouchKeyState();
@@ -672,8 +748,10 @@ class _TouchKeyState extends State<TouchKey> {
   @override
   Widget build(BuildContext context) {
     final pressed = pointers.isNotEmpty;
+    final style = widget.appearance;
+    final color = style.keyColor(widget.label, widget.color);
     return Semantics(
-      label: widget.label,
+      label: style.label(widget.label),
       button: true,
       child: Listener(
         behavior: HitTestBehavior.opaque,
@@ -685,16 +763,23 @@ class _TouchKeyState extends State<TouchKey> {
           height: widget.height,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: pressed ? widget.color : ink,
-            border: Border.all(color: widget.color, width: 2),
-            boxShadow: pressed
+            color: pressed ? color : style.button,
+            borderRadius: BorderRadius.circular(style.radius(widget.label)),
+            border: Border.all(
+              color: color,
+              width: style == ControllerStyle.minimal ? 1 : 2,
+            ),
+            boxShadow: pressed || style == ControllerStyle.minimal
                 ? []
                 : const [BoxShadow(color: Colors.black, offset: Offset(3, 3))],
           ),
           child: Text(
-            widget.label,
+            style.label(widget.label),
             style: TextStyle(
-              color: pressed ? ink : widget.color,
+              fontFamily: style == ControllerStyle.arcade
+                  ? 'monospace'
+                  : 'sans-serif',
+              color: pressed ? style.button : color,
               fontSize: widget.height < 40 ? 11 : 18,
               fontWeight: FontWeight.w900,
             ),
@@ -706,7 +791,13 @@ class _TouchKeyState extends State<TouchKey> {
 }
 
 class AnalogStick extends StatefulWidget {
-  const AnalogStick({super.key, required this.label, required this.onChange});
+  const AnalogStick({
+    super.key,
+    required this.label,
+    required this.onChange,
+    this.appearance = ControllerStyle.arcade,
+  });
+  final ControllerStyle appearance;
   final String label;
   final ValueChanged<Offset> onChange;
   @override
@@ -760,9 +851,14 @@ class _AnalogStickState extends State<AnalogStick> {
               width: 124,
               height: 124,
               decoration: BoxDecoration(
-                color: ink,
-                border: Border.all(color: edge, width: 3),
-                borderRadius: BorderRadius.circular(24),
+                color: widget.appearance.button,
+                border: Border.all(
+                  color: widget.appearance.accent,
+                  width: widget.appearance == ControllerStyle.minimal ? 1 : 3,
+                ),
+                borderRadius: BorderRadius.circular(
+                  widget.appearance == ControllerStyle.arcade ? 24 : 70,
+                ),
               ),
             ),
             Container(width: 100, height: 2, color: panel),
@@ -774,16 +870,28 @@ class _AnalogStickState extends State<AnalogStick> {
                 height: 58,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: pointer == null ? edge : mint,
-                  border: Border.all(color: paper, width: 3),
-                  boxShadow: const [
-                    BoxShadow(color: Colors.black, offset: Offset(4, 5)),
-                  ],
+                  color: pointer == null
+                      ? widget.appearance.button
+                      : widget.appearance.accent,
+                  borderRadius: BorderRadius.circular(
+                    widget.appearance == ControllerStyle.arcade ? 0 : 30,
+                  ),
+                  border: Border.all(
+                    color: widget.appearance.foreground,
+                    width: 2,
+                  ),
+                  boxShadow: widget.appearance == ControllerStyle.minimal
+                      ? []
+                      : const [
+                          BoxShadow(color: Colors.black, offset: Offset(4, 5)),
+                        ],
                 ),
                 child: Text(
                   widget.label,
                   style: TextStyle(
-                    color: pointer == null ? paper : ink,
+                    color: pointer == null
+                        ? widget.appearance.foreground
+                        : widget.appearance.button,
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
                   ),

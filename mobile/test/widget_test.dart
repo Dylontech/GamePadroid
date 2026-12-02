@@ -1,8 +1,70 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:gamepadroid/controller_style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamepadroid/main.dart';
 
 void main() {
+  testWidgets('Appearance selection persists and restores PlayStation labels', (
+    tester,
+  ) async {
+    const channel = MethodChannel('gamepadroid/appearance');
+    // The test renderer does not support the platform's sparkle shader.
+    final app = MaterialApp(
+      theme: ThemeData.dark().copyWith(splashFactory: NoSplash.splashFactory),
+      home: const ControllerPage(),
+    );
+    String? stored;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      if (call.method == 'save') stored = call.arguments as String;
+      return call.method == 'load' ? stored : null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<ControllerStyle>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PlayStation').last);
+    await tester.pumpAndSettle();
+    expect(stored, 'play');
+    expect(find.text('△'), findsOneWidget);
+    expect(find.text('L2'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app);
+    await tester.pumpAndSettle();
+    expect(find.text('△'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final style in ControllerStyle.values) {
+    testWidgets('Button releases in ${style.title} appearance', (tester) async {
+      final events = <bool>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: TouchKey(
+              label: 'A',
+              appearance: style,
+              onChange: events.add,
+            ),
+          ),
+        ),
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(TouchKey)),
+      );
+      await gesture.cancel();
+      expect(events, [true, false]);
+    });
+  }
+
   testWidgets('Connection form validates and local controls release', (
     tester,
   ) async {

@@ -26,6 +26,7 @@ void main() {
   Future<void> open(WidgetTester tester) async {
     await tester.pumpWidget(const GamePadroid());
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('PROBAR'));
     await tester.tap(find.text('PROBAR'));
     await tester.pumpAndSettle();
   }

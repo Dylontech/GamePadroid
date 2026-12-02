@@ -17,6 +17,11 @@ No se suben imágenes ni se necesita un servicio externo para leer el QR.
 
 ## Personalizar controles
 
+En **Ajustes → Apariencia del control** puedes elegir **Xbox**, **Minimalista**,
+**Apple**, **PlayStation** o el estilo **Arcade** original. El cambio se aplica
+al momento y se guarda en Android. PlayStation muestra ×, ○, □, △ y L1/L2/R1/R2;
+las funciones y la distribución personalizada de los controles se conservan.
+
 1. Conecta al PC o pulsa **PROBAR** para usar el modo de prueba.
 2. Abre **Ajustes** (engranaje) y pulsa **EDITAR CONTROLES**.
 3. Toca y arrastra un botón o stick para moverlo. Usa **Tamaño** para ajustar
