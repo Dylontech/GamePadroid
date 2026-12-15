@@ -3,8 +3,10 @@
 El receptor se distribuye como **AppImage para Linux x86_64** y **EXE portable
 para Windows x64**, con Python, Qt y las dependencias incluidos. Al abrirlo
 aparece una ventana de escritorio propia, sin navegador ni servidor HTTP.
-Desde esa ventana puedes iniciar o detener el receptor, mostrar el QR y ver
-los cuatro mandos y sus controles. Cerrar la ventana detiene el receptor y
+Al abrirla, la aplicación inicia el receptor automáticamente, selecciona la
+primera IP de red disponible y muestra el QR. Solo hay que escanearlo desde
+Android. Desde esa ventana también puedes detener o reiniciar el receptor y
+ver los cuatro mandos y sus controles. Cerrar la ventana detiene el receptor y
 libera los mandos virtuales. Windows abre la aplicación sin consola.
 
 La interfaz web anterior sigue disponible opcionalmente ejecutando
@@ -37,14 +39,15 @@ el sistema donde se construya; para distribuir usa el de GitHub Actions.
   añade tu usuario al grupo `input` (`sudo usermod -aG input "$USER"`) y reinicia.
   Ese grupo da acceso a dispositivos de entrada; no ejecutes la app como root.
 
-Conecta el móvil y el PC a la misma red y usa en el teléfono la IP indicada por
-la interfaz. La opción «Solo diagnóstico» funciona sin controlador virtual.
+Conecta el móvil y el PC a la misma red y escanea el QR que aparece al abrir la
+aplicación. La opción «Solo diagnóstico» funciona sin controlador virtual.
 
 ## QR y varios jugadores
 
 Actualiza tanto el receptor de PC como la app Android. Inicia el receptor en
-`0.0.0.0`, elige en «Conectar teléfonos por QR» la IP de tu Wi-Fi/Ethernet y
-pulsa **ESCANEAR QR** en cada teléfono. El mismo QR sirve para todos.
+`0.0.0.0`, selecciona automáticamente la primera IP de tu Wi-Fi/Ethernet y
+muestra el QR. Pulsa **ESCANEAR QR** en cada teléfono. El mismo QR sirve para
+todos; si el PC tiene varias redes, puedes elegir otra IP en la ventana.
 El código contiene la dirección y el puerto del receptor; no necesita Internet.
 Si cambias de red o puerto, vuelve a escanear el QR actualizado.
 

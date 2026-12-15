@@ -36,7 +36,7 @@ def qr_image(payload: str) -> QImage:
 
 
 class DesktopWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, *, auto_start: bool = True):
         super().__init__()
         self.receiver = ReceiverController()
         self.qr_key = None
@@ -75,7 +75,7 @@ class DesktopWindow(QMainWindow):
         self.stop_button.clicked.connect(self.receiver.stop)
         form.addRow(self.start_button, self.stop_button)
         help_text = QLabel('Hasta 4 teléfonos en la misma red Wi-Fi.\n'
-                           'Permite el puerto UDP en el firewall.\n\n'
+                           'Si Windows muestra un aviso, permite redes privadas.\n\n'
                            'Linux: acceso a /dev/uinput.\nWindows: controlador ViGEmBus instalado.')
         help_text.setWordWrap(True)
         form.addRow(help_text)
@@ -109,6 +109,8 @@ class DesktopWindow(QMainWindow):
         self.timer.timeout.connect(self.refresh)
         self.timer.start(300)
         self.refresh()
+        if auto_start:
+            QTimer.singleShot(0, self.start)
 
     def start(self):
         self.receiver.start('0.0.0.0', self.port.value(), self.backend.currentData())
@@ -231,7 +233,7 @@ def main():
         QPushButton:disabled { background: #303c4d; color: #8793a1; }
         QComboBox, QSpinBox, QPlainTextEdit { background: #20293d; padding: 6px; border: 1px solid #41516b; }
     ''')
-    window = DesktopWindow()
+    window = DesktopWindow(auto_start=not bool(args.smoke_report))
     window.show()
     if args.smoke_report:
         QTimer.singleShot(0, lambda: smoke_test(window, app, args.smoke_report))
