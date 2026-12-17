@@ -42,6 +42,11 @@ jobs:
       - run: python scripts/build-desktop.py
       - name: Smoke test packaged app
         run: python scripts/smoke-desktop.py
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup --no-progress -y
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" packaging\windows.iss
       - uses: actions/upload-artifact@v4
         with:
           name: GamePadroid-${{ runner.os }}

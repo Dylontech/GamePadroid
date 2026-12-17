@@ -3,17 +3,16 @@ import 'package:flutter/services.dart';
 import 'package:gamepadroid/controller_style.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamepadroid/main.dart';
+import 'settings_mock.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => mockSettings({'introComplete': true}));
   testWidgets('Appearance selection persists and restores PlayStation labels', (
     tester,
   ) async {
     const channel = MethodChannel('gamepadroid/appearance');
-    // The test renderer does not support the platform's sparkle shader.
-    final app = MaterialApp(
-      theme: ThemeData.dark().copyWith(splashFactory: NoSplash.splashFactory),
-      home: const ControllerPage(),
-    );
+    final app = testApp();
     String? stored;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
       call,
@@ -68,7 +67,9 @@ void main() {
   testWidgets('Connection form validates and local controls release', (
     tester,
   ) async {
-    await tester.pumpWidget(const GamePadroid());
+    await tester.pumpWidget(testApp());
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('CONECTAR →'));
     await tester.tap(find.text('CONECTAR →'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Escribe una IPv4'), findsOneWidget);

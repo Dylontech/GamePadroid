@@ -1,5 +1,8 @@
 package com.dylontech.gamepadroid
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -8,6 +11,34 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val preferences = getSharedPreferences("controller_layout", MODE_PRIVATE)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gamepadroid/settings")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "load" -> result.success(mapOf(
+                        "introComplete" to preferences.getBoolean("introComplete", false),
+                        "originalView" to preferences.getBoolean("originalView", false)
+                    ))
+                    "introComplete", "originalView" -> {
+                        val value = call.arguments as? Boolean
+                        if (value == null) {
+                            result.error("INVALID", "Missing view preference", null)
+                        } else if (preferences.edit().putBoolean(call.method, value).commit()) {
+                            result.success(null)
+                        } else {
+                            result.error("SAVE_FAILED", "Could not save settings", null)
+                        }
+                    }
+                    "openWebsite" -> {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.dylontech.com/")))
+                            result.success(null)
+                        } catch (_: ActivityNotFoundException) {
+                            result.error("NO_BROWSER", "No browser available", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gamepadroid/appearance")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

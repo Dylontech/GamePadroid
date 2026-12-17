@@ -3,17 +3,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import socket
 import sys
 import time
 
 import qrcode
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFormLayout, QHBoxLayout, QLabel, QMainWindow,
-    QPushButton, QSpinBox, QPlainTextEdit, QVBoxLayout, QWidget, QGroupBox,
+    QMessageBox, QPushButton, QSpinBox, QPlainTextEdit, QVBoxLayout, QWidget, QGroupBox,
 )
 from controller import ReceiverController
 
@@ -115,6 +116,33 @@ class DesktopWindow(QMainWindow):
     def start(self):
         self.receiver.start('0.0.0.0', self.port.value(), self.backend.currentData())
         self.refresh()
+
+    def show_linux_setup_notice(self):
+        message = QMessageBox(self)
+        message.setWindowTitle('Preparar el mando virtual en Linux')
+        message.setIcon(QMessageBox.Icon.Information)
+        message.setText(
+            'Para crear mandos virtuales en Linux, recomendamos ejecutar '
+            '<b>prepare-linux.sh</b>, incluido junto al AppImage.'
+        )
+        message.setInformativeText(
+            'Abre una terminal en la carpeta donde descargaste los archivos y '
+            'ejecuta <code>bash prepare-linux.sh</code>. El script pide '
+            'confirmación antes de cambiar la configuración y agrega tu usuario '
+            'al grupo input, que permite acceso a los dispositivos de entrada. '
+            'Después, cierra sesión y vuelve a entrar.'
+        )
+        source_button = message.addButton(
+            'Ver código fuente en GitHub', QMessageBox.ButtonRole.ActionRole)
+        message.addButton(QMessageBox.StandardButton.Ok)
+        message.exec()
+        if message.clickedButton() is source_button:
+            source_url = QUrl(
+                'https://github.com/Dylontech/GamePadroid/blob/main/scripts/prepare-linux.sh')
+            if not QDesktopServices.openUrl(source_url):
+                QMessageBox.warning(
+                    self, 'No se pudo abrir GitHub',
+                    f'Abre este enlace para revisar el código:\n{source_url.toString()}')
 
     def refresh_qr(self, *_):
         data = self.receiver.snapshot()
@@ -237,6 +265,8 @@ def main():
     window.show()
     if args.smoke_report:
         QTimer.singleShot(0, lambda: smoke_test(window, app, args.smoke_report))
+    elif sys.platform == 'linux' and os.environ.get('APPIMAGE'):
+        QTimer.singleShot(0, window.show_linux_setup_notice)
     return app.exec()
 
 

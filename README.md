@@ -1,8 +1,13 @@
 # GamePadroid para PC
 
-El receptor se distribuye como **AppImage para Linux x86_64** y **EXE portable
-para Windows x64**, con Python, Qt y las dependencias incluidos. Al abrirlo
-aparece una ventana de escritorio propia, sin navegador ni servidor HTTP.
+El receptor se distribuye como **AppImage para Linux x86_64**, **EXE portable**
+y **instalador para Windows x64**, con Python, Qt y las dependencias incluidos.
+El instalador crea accesos en el menú Inicio y permite elegir si descargar el
+instalador oficial de ViGEmBus. El controlador se descarga y verifica, pero no
+se instala automáticamente; queda en `C:\Program Files\GamePadroid` para que
+puedas ejecutarlo con permisos de administrador. El EXE portable sigue
+disponible por separado. Al abrir la aplicación aparece una ventana de
+escritorio propia, sin navegador ni servidor HTTP.
 Al abrirla, la aplicación inicia el receptor automáticamente, selecciona la
 primera IP de red disponible y muestra el QR. Solo hay que escanearlo desde
 Android. Desde esa ventana también puedes detener o reiniciar el receptor y
@@ -19,9 +24,14 @@ sistema al finalizar. También se ejecuta al subir cambios del receptor o una
 etiqueta `v*`. Los archivos resultantes son:
 
 - `GamePadroid-Linux-x86_64.AppImage`
+- `prepare-linux.sh` (Linux; descárgalo junto al AppImage)
 - `GamePadroid-Windows-x64.exe`
+- `GamePadroid-Setup-Windows-x64.exe`
 
 En Linux da permiso de ejecución al archivo (`chmod +x GamePadroid-Linux-x86_64.AppImage`).
+Descarga también `prepare-linux.sh` del mismo artefacto. Al abrir el AppImage
+se recomienda ejecutar `bash prepare-linux.sh`; el script pedirá confirmación
+y permisos de administrador. Su [código fuente está en GitHub](https://github.com/Dylontech/GamePadroid/blob/main/scripts/prepare-linux.sh).
 Si falta FUSE, ejecútalo con `--appimage-extract-and-run`.
 La compilación automática usa Ubuntu 22.04; requiere glibc 2.35 o posterior.
 Un AppImage compilado localmente puede requerir una glibc más reciente, según
@@ -33,11 +43,11 @@ el sistema donde se construya; para distribuir usa el de GitHub Actions.
   una vez, con permisos de administrador. El EXE incluye vgamepad y su DLL,
   pero no instala el controlador. Permite el puerto UDP 9876 en el firewall
   de tu red privada. El ejecutable no está firmado.
-- **Linux:** carga `uinput` con `sudo modprobe uinput` y configura permisos
-  para `/dev/uinput`. Por ejemplo, crea `/etc/udev/rules.d/99-uinput.rules`
-  con `KERNEL=="uinput", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"`,
-  añade tu usuario al grupo `input` (`sudo usermod -aG input "$USER"`) y reinicia.
-  Ese grupo da acceso a dispositivos de entrada; no ejecutes la app como root.
+- **Linux:** `prepare-linux.sh` carga `uinput`, configura la regla de udev y
+  hace que el módulo se cargue en futuros inicios. El script agrega tu usuario
+  al grupo `input`, que da acceso a dispositivos de entrada; revisa el código y
+  ejecútalo solo si aceptas ese permiso. Cierra sesión y vuelve a entrar al
+  terminar. No ejecutes la aplicacion como root.
 
 Conecta el móvil y el PC a la misma red y escanea el QR que aparece al abrir la
 aplicación. La opción «Solo diagnóstico» funciona sin controlador virtual.

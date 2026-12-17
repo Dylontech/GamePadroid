@@ -1,0 +1,93 @@
+GamePadroid | Sección de descargas para la web
+
+La idea: una parrilla de salida de carreras arcade. La pista conecta un
+teléfono con una computadora y explica lo esencial antes del primer clic:
+necesitas el APK en cada Android y un solo receptor en la PC, el de Windows
+o el de Linux. No son tres descargas alternativas.
+
+TEXTO LISTO PARA LA PÁGINA
+
+Tu Android es el mando. Tu PC, la consola.
+Convierte tu teléfono en un mando para tus juegos de PC. Conecta hasta
+cuatro Android en la misma red para jugar títulos con multijugador local.
+
+01 · En tu teléfono
+Instala el mando en cada teléfono que vaya a jugar.
+Botón: Descargar APK para Android
+
+02 · En tu computadora
+Solo necesitas el receptor de tu sistema.
+Botón: Descargar para Windows — EXE portable · x64
+Botón: Descargar para Linux — AppImage · x86_64
+
+¿Ya tienes ambos?
+Abre el receptor en tu PC, conecta el teléfono a la misma red y pulsa
+«ESCANEAR QR» en la app. El código aparece en la pantalla del PC.
+
+COMPOSICIÓN Y ANIMACIONES
+
+En escritorio, coloca los dos pasos lado a lado. Destaca el APK con un botón
+verde y agrupa los botones de Windows y Linux bajo el paso 02. En móvil,
+apila los pasos y añade «Este paso se hace en tu PC» junto al receptor.
+
+Al entrar la sección en pantalla, un carrito verde espera junto a un teléfono
+pixelado. El semáforo cambia a verde y el carrito cruza la pista hasta un
+monitor con una bandera a cuadros. Los botones funcionan desde el inicio:
+no hay que esperar a que termine la carrera.
+
+Al pasar el cursor o enfocar con el teclado Windows o Linux, ilumina el
+letrero de boxes correspondiente. Al pulsarlo, el botón se hunde dos píxeles
+sin desplazar los elementos vecinos. Al final de la pista, cuatro cajones
+P1, P2, P3 y P4 con carritos verde, coral, azul y amarillo representan
+los cuatro teléfonos que pueden jugar juntos.
+
+En móvil, reduce la pista a una franja entre el título y las descargas.
+Los carritos nunca pasan por encima del texto ni de los botones. Si el
+usuario prefiere movimiento reducido, muestra la misma escena como una
+ilustración fija.
+
+IDENTIDAD PIXEL ART
+
+Usa la paleta de la interfaz Android (mobile/lib/main.dart):
+  #101522  Azul noche, fondo de la sección
+  #20293D  Paneles
+  #41516B  Bordes
+  #E6E9DB  Marfil, texto principal
+  #B6F46A  Verde lima, acción principal y carrito P1
+  #FF868A  Coral, carrito P2
+  #79BAFF  Azul, carrito P3
+  #FFD36D  Amarillo, carrito P4
+
+Usa el icono original: mobile/assets/icons/gamepadroid-pixel.png.
+Mantén los píxeles nítidos al escalar los sprites. Usa sombras duras y
+reserva la tipografía pixel para titulares y letreros; las instrucciones,
+los requisitos y los nombres de archivo deben leerse con facilidad.
+
+ARCHIVOS Y PUBLICACIÓN
+
+Android: enlaza un APK de distribución firmado. En la revisión local se
+encontró un APK de depuración, y mobile/android/app/build.gradle.kts usaba
+la clave de depuración también para release. Antes de ofrecer el APK como
+descarga pública final, genera la versión con su firma de distribución.
+
+Windows: GamePadroid-Windows-x64.exe. Es portable, pero el mando virtual
+requiere instalar ViGEmBus una vez. Añade un enlace «Preparar Windows»
+junto a la descarga para que este paso no sorprenda al abrir el receptor.
+
+Linux: GamePadroid-Linux-x86_64.AppImage. En la revisión había una copia
+local en dist/. Añade el enlace «Preparar Linux» con los pasos del README.md
+para dar permiso de ejecución al archivo y configurar el acceso a uinput.
+
+Los botones deben apuntar a archivos públicos de una versión publicada.
+El flujo .github/workflows/desktop.yml genera artefactos de Windows y Linux,
+pero no los publica por sí mismo en GitHub Releases. Muestra la versión y
+el tamaño reales junto a cada descarga. Si falta un archivo, muestra
+«Aún no disponible» en lugar de un botón con un enlace roto.
+
+DOS CÓDIGOS QR, DOS FUNCIONES
+
+En la web de escritorio, junto al APK: «Abre la descarga en tu teléfono».
+Este QR abre la página de descarga en Android. En móvil basta el botón.
+
+En la ventana del receptor: el QR de emparejamiento conecta el mando al
+PC en la red local. Se escanea desde GamePadroid, no desde la web.

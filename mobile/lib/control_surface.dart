@@ -16,11 +16,16 @@ class ControlSurface extends StatefulWidget {
     super.key,
     required this.controls,
     required this.onEdit,
+    required this.onSettings,
+    required this.status,
+    required this.originalView,
     this.generation = 0,
     this.editRequest = 0,
   });
   final List<ControlItem> controls;
-  final VoidCallback onEdit;
+  final VoidCallback onEdit, onSettings;
+  final String status;
+  final bool originalView;
   final int generation;
   final int editRequest;
 
@@ -31,6 +36,7 @@ class ControlSurface extends StatefulWidget {
 class _ControlSurfaceState extends State<ControlSurface> {
   static const storage = MethodChannel('gamepadroid/layout');
   Map<String, Rect> layout = {}, saved = {};
+  bool toolsBelow = false, dragging = false;
   bool editing = false, loading = true, saving = false;
   String? selected;
   int epoch = 0;
@@ -56,6 +62,7 @@ class _ControlSurfaceState extends State<ControlSurface> {
     widget.onEdit();
     saved = Map.of(layout);
     selected = widget.controls.first.id;
+    toolsBelow = false;
     editing = true;
     epoch++;
   }
@@ -131,171 +138,258 @@ class _ControlSurfaceState extends State<ControlSurface> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget tools() {
     final item = selected == null
         ? null
         : widget.controls.firstWhere((item) => item.id == selected);
-    return Column(
+    return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          height: 40,
-          child: Row(
-            children: [
-              if (editing) ...[
-                SizedBox(
-                  width: 115,
-                  child: Text(
-                    'Tamaño ${item?.id ?? ""}',
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                ),
-                SizedBox(
-                  width: 145,
-                  child: Slider(
-                    min: 0.6,
-                    max: 1.6,
-                    divisions: 20,
-                    value: item == null
-                        ? 1
-                        : (bounds(item).width / item.bounds.width).clamp(
-                            0.6,
-                            1.6,
-                          ),
-                    label: item == null
-                        ? ''
-                        : '${(bounds(item).width / item.bounds.width * 100).round()}%',
-                    onChanged: item == null || saving
-                        ? null
-                        : (scale) {
-                            setState(() {
-                              final rect = bounds(item);
-                              layout[item.id] = constrain(
-                                Rect.fromCenter(
-                                  center: rect.center,
-                                  width: item.bounds.width * scale,
-                                  height: item.bounds.height * scale,
-                                ),
-                              );
-                            });
-                          },
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  tooltip: 'Restablecer controles',
-                  onPressed: saving ? null : () => setState(() => layout = {}),
-                  icon: const Icon(Icons.restore),
-                ),
-                TextButton(
-                  onPressed: saving
-                      ? null
-                      : () => setState(() {
-                          layout = saved;
-                          editing = false;
-                          epoch++;
-                        }),
-                  child: const Text('CANCELAR'),
-                ),
-                FilledButton(
-                  onPressed: saving ? null : save,
-                  child: Text(saving ? 'GUARDANDO…' : 'GUARDAR'),
-                ),
-              ],
-            ],
+          width: 115,
+          child: Text(
+            'Tamaño ${item?.id ?? ""}',
+            style: const TextStyle(fontSize: 12),
           ),
         ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final canvasWidth = math.max(
-                820.0,
-                constraints.maxWidth * 250 / constraints.maxHeight,
-              );
-              Rect displayed(ControlItem control) {
-                final rect = bounds(control);
-                return Rect.fromLTWH(
-                  rect.left / (820 - rect.width) * (canvasWidth - rect.width),
-                  rect.top,
-                  rect.width,
-                  rect.height,
-                );
-              }
-
-              return SizedBox(
-                width: constraints.maxWidth,
-                height: constraints.maxHeight,
-                child: FittedBox(
-                  child: SizedBox(
-                    width: canvasWidth,
-                    height: 250,
-                    child: Stack(
-                      children: [
-                        for (final control in widget.controls)
-                          Positioned.fromRect(
-                            key: ValueKey(control.id),
-                            rect: displayed(control),
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: !editing || saving
-                                  ? null
-                                  : () => setState(() => selected = control.id),
-                              onPanStart: !editing || saving
-                                  ? null
-                                  : (_) =>
-                                        setState(() => selected = control.id),
-                              onPanUpdate: !editing || saving
-                                  ? null
-                                  : (details) => setState(() {
-                                      layout[control.id] = constrain(
-                                        bounds(control).shift(
-                                          Offset(
-                                            details.delta.dx *
-                                                (820 - bounds(control).width) /
-                                                (canvasWidth -
-                                                    bounds(control).width),
-                                            details.delta.dy,
-                                          ),
-                                        ),
-                                      );
-                                    }),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  border: editing && selected == control.id
-                                      ? Border.all(
-                                          color: Colors.white,
-                                          width: 3,
-                                        )
-                                      : null,
-                                ),
-                                child: IgnorePointer(
-                                  ignoring: editing || loading,
-                                  child: FittedBox(
-                                    fit: BoxFit.fill,
-                                    child: SizedBox(
-                                      width: control.bounds.width,
-                                      height: control.bounds.height,
-                                      child: KeyedSubtree(
-                                        key: ValueKey(
-                                          '${widget.generation}-$epoch',
-                                        ),
-                                        child: control.child,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
+        SizedBox(
+          width: 145,
+          child: Slider(
+            min: 0.6,
+            max: 1.6,
+            divisions: 20,
+            value: item == null
+                ? 1
+                : (bounds(item).width / item.bounds.width).clamp(0.6, 1.6),
+            label: item == null
+                ? ''
+                : '${(bounds(item).width / item.bounds.width * 100).round()}%',
+            onChanged: item == null || saving
+                ? null
+                : (scale) {
+                    setState(() {
+                      final rect = bounds(item);
+                      layout[item.id] = constrain(
+                        Rect.fromCenter(
+                          center: rect.center,
+                          width: item.bounds.width * scale,
+                          height: item.bounds.height * scale,
+                        ),
+                      );
+                    });
+                  },
           ),
+        ),
+        if (widget.originalView) const Spacer(),
+        if (!widget.originalView)
+          IconButton(
+            tooltip: 'Mover herramientas',
+            onPressed: () => setState(() => toolsBelow = !toolsBelow),
+            icon: Icon(
+              toolsBelow
+                  ? Icons.vertical_align_top
+                  : Icons.vertical_align_bottom,
+            ),
+          ),
+        IconButton(
+          tooltip: 'Restablecer controles',
+          onPressed: saving ? null : () => setState(() => layout = {}),
+          icon: const Icon(Icons.restore),
+        ),
+        TextButton(
+          onPressed: saving
+              ? null
+              : () => setState(() {
+                  layout = saved;
+                  editing = false;
+                  epoch++;
+                }),
+          child: const Text('CANCELAR'),
+        ),
+        FilledButton(
+          onPressed: saving ? null : save,
+          child: Text(saving ? 'GUARDANDO…' : 'GUARDAR'),
         ),
       ],
     );
   }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.originalView) {
+      return Column(
+        children: [
+          SizedBox(height: 40, child: editing ? tools() : null),
+          Expanded(child: canvas()),
+        ],
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        canvas(),
+        if (editing && !dragging)
+          Align(
+            alignment: toolsBelow
+                ? Alignment.bottomCenter
+                : Alignment.topCenter,
+            child: FractionallySizedBox(
+              widthFactor: 0.72,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Material(
+                  color: Theme.of(context).colorScheme.surface,
+                  elevation: 6,
+                  child: tools(),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // Keep the shortcut away from playable buttons, even after customization.
+  Widget settingsShortcut(Size size, List<Rect> occupied) {
+    for (final width in [156.0, 48.0]) {
+      for (double y = 0; y <= size.height - 48; y += 24) {
+        for (double dx = 0; dx <= (size.width - width) / 2; dx += 24) {
+          for (final x in [size.width / 2 + dx, size.width / 2 - dx]) {
+            final rect = Rect.fromLTWH(x - width / 2, y, width, 48);
+            if (occupied.any(rect.overlaps)) continue;
+            return Positioned.fromRect(
+              rect: rect,
+              child: Material(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(24),
+                child: Row(
+                  children: [
+                    if (width > 48)
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            widget.status,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: 'Ajustes',
+                      onPressed: widget.onSettings,
+                      icon: const Icon(Icons.settings),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+        }
+      }
+    }
+    return Align(
+      alignment: Alignment.topCenter,
+      child: IconButton(
+        tooltip: 'Ajustes',
+        onPressed: widget.onSettings,
+        icon: const Icon(Icons.settings),
+      ),
+    );
+  }
+
+  Widget canvas() => LayoutBuilder(
+    builder: (context, constraints) {
+      final ratio = constraints.maxWidth / constraints.maxHeight;
+      final size = Size(
+        math.max(820.0, ratio * 250),
+        widget.originalView ? 250 : math.max(250.0, 820 / ratio),
+      );
+      // Position as a fraction of the available travel on both axes.
+      // The stored layout stays in the original 820 x 250 coordinate space.
+      Offset travel(Rect rect) => Offset(
+        (size.width - rect.width) / (820 - rect.width),
+        (size.height - rect.height) / (250 - rect.height),
+      );
+      Rect displayed(ControlItem control) {
+        final rect = bounds(control);
+        final factor = travel(rect);
+        return rect.topLeft.scale(factor.dx, factor.dy) & rect.size;
+      }
+
+      return FittedBox(
+        child: SizedBox.fromSize(
+          size: size,
+          child: Stack(
+            children: [
+              for (final control in widget.controls)
+                Positioned.fromRect(
+                  key: ValueKey(control.id),
+                  rect: displayed(control),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: !editing || saving
+                        ? null
+                        : () => setState(() => selected = control.id),
+                    onPanStart: !editing || saving
+                        ? null
+                        : (_) => setState(() {
+                            selected = control.id;
+                            dragging = true;
+                          }),
+                    onPanUpdate: !editing || saving
+                        ? null
+                        : (details) => setState(() {
+                            final rect = bounds(control);
+                            final factor = travel(rect);
+                            layout[control.id] = constrain(
+                              rect.shift(
+                                details.delta.scale(
+                                  1 / factor.dx,
+                                  1 / factor.dy,
+                                ),
+                              ),
+                            );
+                          }),
+                    onPanEnd: !editing
+                        ? null
+                        : (_) => setState(() {
+                            dragging = false;
+                            toolsBelow =
+                                displayed(control).center.dy < size.height / 2;
+                          }),
+                    onPanCancel: !editing
+                        ? null
+                        : () => setState(() => dragging = false),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: editing && selected == control.id
+                            ? Border.all(color: Colors.white, width: 3)
+                            : null,
+                      ),
+                      child: IgnorePointer(
+                        ignoring: editing || loading,
+                        child: FittedBox(
+                          fit: BoxFit.fill,
+                          child: SizedBox(
+                            width: control.bounds.width,
+                            height: control.bounds.height,
+                            child: KeyedSubtree(
+                              key: ValueKey('${widget.generation}-$epoch'),
+                              child: control.child,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+              if (!editing && !widget.originalView)
+                settingsShortcut(size, widget.controls.map(displayed).toList()),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }

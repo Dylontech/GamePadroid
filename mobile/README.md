@@ -2,6 +2,14 @@
 
 Mando virtual por Wi-Fi para el receptor GamePadroid de PC.
 
+## Primera apertura
+
+La bienvenida incluye un enlace a [DylonTech](https://www.dylontech.com/)
+para obtener el receptor de Windows o Linux. Pulsa **CONTINUAR** para leer los
+términos y **ACEPTAR Y ENTRAR** para ir a Ajustes. La app recuerda este paso
+en el teléfono. Puedes volver a consultar **Bienvenida** y **Términos y
+condiciones** desde Ajustes sin repetir la aceptación.
+
 ## Conectar por QR
 
 En el PC inicia el receptor actualizado y muestra el QR de la dirección Wi-Fi
@@ -31,9 +39,15 @@ las funciones y la distribución personalizada de los controles se conservan.
 **CANCELAR** descarta los cambios de esa edición. El icono de restaurar recupera
 la distribución original; pulsa **GUARDAR** para conservarla.
 Durante la edición se envía el mando en neutro y los gestos no activan botones.
-Los controles permanecen dentro del área del mando y se escalan con la pantalla.
-Puedes llevarlos hasta ambos extremos laterales de la pantalla, respetando
-el espacio seguro reservado por Android para la cámara y los bordes del sistema.
+Por defecto puedes mover los controles hasta los cuatro bordes del área segura
+de Android. La barra de edición se oculta al arrastrar. Si tapa un control,
+pulsa la flecha para pasarla al otro extremo. Al jugar, el engranaje de
+**Ajustes** busca un espacio libre entre los controles.
+
+Activa **Ajustes → Vista original** para recuperar las barras superior e
+inferior. Desactívala para volver a pantalla completa. Ambas vistas comparten
+la distribución de los controles y la app recuerda la vista elegida.
+
 El guardado es local en Android; desinstalar la app o borrar sus datos elimina
 la distribución guardada.
 

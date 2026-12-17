@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gamepadroid/main.dart';
+import 'settings_mock.dart';
 import 'package:gamepadroid/control_surface.dart';
 
 void main() {
@@ -10,6 +11,7 @@ void main() {
   const channel = MethodChannel('gamepadroid/layout');
   String? stored;
   setUp(() {
+    mockSettings({'introComplete': true});
     stored = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -24,7 +26,7 @@ void main() {
   });
 
   Future<void> open(WidgetTester tester) async {
-    await tester.pumpWidget(const GamePadroid());
+    await tester.pumpWidget(testApp());
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('PROBAR'));
     await tester.tap(find.text('PROBAR'));
@@ -120,6 +122,45 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Full screen reaches top and bottom without moving on save', (tester) async {
+    tester.view.physicalSize = const Size(800, 360);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await open(tester);
+    await tester.tap(find.byTooltip('Ajustes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('EDITAR CONTROLES'));
+    await tester.pumpAndSettle();
+    final button = find.byKey(const ValueKey('A'));
+    final tools = find.byTooltip('Mover herramientas');
+    await tester.tap(tools);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(tools).dy, greaterThan(180));
+    await tester.drag(button, const Offset(-320, -500));
+    await tester.pumpAndSettle();
+    final top = tester.getRect(button);
+    expect(top.top, closeTo(0, 0.1));
+    await tester.tap(find.text('GUARDAR'));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(button), top);
+    expect(tester.getRect(find.byTooltip('Ajustes')).overlaps(top), isFalse);
+    await tester.tap(find.byTooltip('Ajustes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('EDITAR CONTROLES'));
+    await tester.pumpAndSettle();
+    await tester.tap(tools);
+    await tester.pumpAndSettle();
+    await tester.drag(button, const Offset(330, 600));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomRight(button).dy, closeTo(360, 0.1));
+    await tester.tap(find.text('GUARDAR'));
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+    expect(tester.getBottomRight(button).dy, closeTo(360, 0.1));
+  });
 
   testWidgets('Invalid saved data falls back to defaults', (tester) async {
     stored = '{broken';

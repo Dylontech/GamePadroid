@@ -39,6 +39,11 @@ def main():
     if appdir.exists():
         shutil.rmtree(appdir)
     shutil.copytree(ROOT / "build/frozen/GamePadroid", appdir / "usr/bin")
+    setup_script = ROOT / "scripts/prepare-linux.sh"
+    shutil.copy2(setup_script, appdir / setup_script.name)
+    (appdir / setup_script.name).chmod(0o755)
+    shutil.copy2(setup_script, output / setup_script.name)
+    (output / setup_script.name).chmod(0o755)
     for name in ("gamepadroid.desktop", "gamepadroid.png"):
         shutil.copy2(ROOT / "packaging" / name, appdir / name)
     (appdir / ".DirIcon").symlink_to("gamepadroid.png")

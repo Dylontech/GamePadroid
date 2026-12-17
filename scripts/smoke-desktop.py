@@ -7,9 +7,15 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-command = [str(root / 'dist/GamePadroid-Windows-x64.exe')] if sys.platform == 'win32' else [
-    str(root / 'dist/GamePadroid-Linux-x86_64.AppImage'), '--appimage-extract-and-run'
-]
+if sys.platform == 'win32':
+    command = [str(root / 'dist/GamePadroid-Windows-x64.exe')]
+else:
+    setup_script = root / 'dist/prepare-linux.sh'
+    if not setup_script.is_file() or not os.access(setup_script, os.X_OK):
+        raise RuntimeError('No se genero el script ejecutable prepare-linux.sh')
+    command = [
+        str(root / 'dist/GamePadroid-Linux-x86_64.AppImage'), '--appimage-extract-and-run'
+    ]
 with tempfile.TemporaryDirectory(prefix='gamepadroid-smoke-') as directory:
     report = Path(directory) / 'result.json'
     env = dict(os.environ)
