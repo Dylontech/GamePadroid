@@ -4,7 +4,11 @@ import 'control_layout.dart';
 Future<bool> editSticks(BuildContext context, ControlLayout layout) async {
   var left = layout.leftSensitivity;
   var right = layout.rightSensitivity;
+  var rt = layout.rtSensitivity;
+  var dragLookSensitivity = layout.dragLookSensitivity;
   var pad = layout.usePad;
+  var dragLook = layout.dragLook;
+  var rtAimStick = layout.rtAimStick;
   final apply = await showDialog<bool>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -51,12 +55,33 @@ Future<bool> editSticks(BuildContext context, ControlLayout layout) async {
                   ),
                   sensitivity('Izquierdo', left, (value) => left = value),
                   sensitivity('Derecho', right, (value) => right = value),
+                  sensitivity('RT', rt, (value) => rt = value),
+                  if (dragLook)
+                    sensitivity(
+                      'Drag to look',
+                      dragLookSensitivity,
+                      (value) => dragLookSensitivity = value,
+                    ),
                   const Divider(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('RT funciona como stick'),
+                    subtitle: const Text('Mantén RT y arrastra para apuntar.'),
+                    value: rtAimStick,
+                    onChanged: (value) => update(() => rtAimStick = value),
+                  ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Usar cruceta en lugar de flechas'),
                     value: pad,
                     onChanged: (value) => update(() => pad = value),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Drag to look'),
+                    subtitle: const Text('Usa toda la mitad derecha para mover la mira.'),
+                    value: dragLook,
+                    onChanged: (value) => update(() => dragLook = value),
                   ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
@@ -82,6 +107,10 @@ Future<bool> editSticks(BuildContext context, ControlLayout layout) async {
   if (apply != true) return false;
   layout.leftSensitivity = left;
   layout.rightSensitivity = right;
+  layout.rtSensitivity = rt;
+  layout.dragLookSensitivity = dragLookSensitivity;
+  layout.rtAimStick = rtAimStick;
   layout.usePad = pad;
+  layout.dragLook = dragLook;
   return true;
 }

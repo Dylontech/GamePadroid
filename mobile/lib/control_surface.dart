@@ -49,7 +49,10 @@ class _ControlSurfaceState extends State<ControlSurface> {
     widget.onEdit();
     saved = layout;
     layout = ControlLayout.copy(saved);
-    selected = widget.controls.first.id;
+    final included = widget.controls
+        .where((control) => layout.includes(control))
+        .toList();
+    selected = included.isEmpty ? null : included.first.id;
     toolsBelow = false;
     editing = true;
     epoch++;
@@ -103,7 +106,11 @@ class _ControlSurfaceState extends State<ControlSurface> {
   }
 
   Widget tools() {
-    final items = widget.controls.where(layout.includes);
+    final items = widget.controls.where(layout.includes).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    if (selected == null || !items.any((item) => item.id == selected)) {
+      selected = items.first.id;
+    }
     final item = items.firstWhere((item) => item.id == selected);
     final hidden = layout.hidden.contains(item.id);
     final scale = layout.bounds(item).width / item.bounds.width;
@@ -183,6 +190,109 @@ class _ControlSurfaceState extends State<ControlSurface> {
                   ),
                 ),
             ],
+          ),
+        if (item.isButton)
+          IconButton(
+            tooltip: layout.roundHitboxFor(item.id)
+                ? 'Desactivar área táctil circular'
+                : 'Activar área táctil circular',
+            onPressed: saving
+                ? null
+                : () => setState(
+                    () => layout.hitboxes[item.id] = !layout.roundHitboxFor(
+                      item.id,
+                    ),
+                  ),
+            icon: Icon(
+              layout.roundHitboxFor(item.id)
+                  ? Icons.radio_button_checked
+                  : Icons.radio_button_unchecked,
+            ),
+          ),
+        PopupMenuButton<ButtonGlyph>(
+          tooltip: 'Icono del botón',
+          enabled: !saving,
+          icon: Icon(layout.glyphFor(item.id).icon ?? Icons.text_fields),
+          initialValue: layout.glyphFor(item.id),
+          onSelected: (glyph) => setState(() => layout.glyphs[item.id] = glyph),
+          itemBuilder: (context) => [
+            for (final glyph in ButtonGlyph.values)
+              PopupMenuItem(
+                value: glyph,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 28,
+                      child: glyph.icon == null
+                          ? const Icon(Icons.text_fields)
+                          : Icon(glyph.icon),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(glyph.label),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        if (item.isButton || item.id == 'L' || item.id == 'R')
+          IconButton(
+            tooltip: layout.isToggle(item.id)
+                ? 'Desactivar mantener'
+                : 'Activar mantener',
+            onPressed: saving
+                ? null
+                : () => setState(() {
+                    if (!layout.toggles.add(item.id))
+                      layout.toggles.remove(item.id);
+                  }),
+            icon: Icon(
+              layout.isToggle(item.id) ? Icons.lock : Icons.touch_app_outlined,
+            ),
+          ),
+        if (item.isSpecial)
+          PopupMenuButton<String>(
+            tooltip: 'Acción combinada',
+            icon: const Icon(Icons.playlist_add_check),
+            onSelected: (output) => setState(() {
+              final current = layout.actionFor(item.id);
+              if (output == 'MIRA') {
+                layout.specials[item.id] = current.copyWith(
+                  dragLook: !current.dragLook,
+                );
+                return;
+              }
+              final buttons = [...current.buttons];
+              if (!buttons.remove(output)) buttons.add(output);
+              layout.specials[item.id] = current.copyWith(buttons: buttons);
+            }),
+            itemBuilder: (context) {
+              final action = layout.actionFor(item.id);
+              const outputs = [
+                'A',
+                'B',
+                'X',
+                'Y',
+                'LB',
+                'RB',
+                'L3',
+                'R3',
+                '↑',
+                '↓',
+                '←',
+                '→',
+                'MIRA',
+              ];
+              return [
+                for (final output in outputs)
+                  CheckedPopupMenuItem(
+                    value: output,
+                    checked: output == 'MIRA'
+                        ? action.dragLook
+                        : action.buttons.contains(output),
+                    child: Text(output == 'MIRA' ? 'Stick de mira' : output),
+                  ),
+              ];
+            },
           ),
         IconButton(
           tooltip: hidden ? 'Mostrar control' : 'Ocultar control',
@@ -369,7 +479,9 @@ class _ControlSurfaceState extends State<ControlSurface> {
           size: size,
           child: Stack(
             children: [
-              for (final control in controls)
+              for (final control in controls.where(
+                (control) => control.id != 'MIRA',
+              ))
                 Positioned.fromRect(
                   key: ValueKey(control.id),
                   rect: displayed(control),
@@ -412,30 +524,45 @@ class _ControlSurfaceState extends State<ControlSurface> {
                     child: DecoratedBox(
                       position: DecorationPosition.foreground,
                       decoration: BoxDecoration(
+                        shape: layout.roundHitboxFor(control.id)
+                            ? BoxShape.circle
+                            : BoxShape.rectangle,
                         border: editing && selected == control.id
                             ? Border.all(color: Colors.white, width: 3)
                             : null,
                       ),
                       child: IgnorePointer(
                         ignoring: editing || loading,
-                        child: FittedBox(
-                          fit: BoxFit.fill,
-                          child: SizedBox(
-                            width: control.bounds.width,
-                            height: control.bounds.height,
-                            child: KeyedSubtree(
-                              key: ValueKey('${widget.generation}-$epoch'),
-                              child: layout.hidden.contains(control.id)
-                                  ? Opacity(
-                                      opacity: 0.32,
-                                      child: control.build(layout),
-                                    )
-                                  : control.build(layout),
-                            ),
+                        child: SizedBox(
+                          width: control.bounds.width,
+                          height: control.bounds.height,
+                          child: KeyedSubtree(
+                            key: ValueKey('${widget.generation}-$epoch'),
+                            child: layout.hidden.contains(control.id)
+                                ? Opacity(
+                                    opacity: 0.32,
+                                    child: control.build(layout),
+                                  )
+                                : control.build(layout),
                           ),
                         ),
                       ),
                     ),
+                  ),
+                ),
+
+              if (layout.dragLook)
+                Positioned.fromRect(
+                  key: const ValueKey('MIRA'),
+                  rect: displayed(
+                    widget.controls.firstWhere((control) => control.isDragLook),
+                  ),
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: (_) {},
+                    child: widget.controls
+                        .firstWhere((control) => control.isDragLook)
+                        .build(layout),
                   ),
                 ),
 

@@ -1,5 +1,21 @@
 import 'package:flutter/material.dart';
 
+enum ButtonGlyph {
+  letter('Letra', null),
+  crosshair('Mirilla', Icons.my_location),
+  crouch('Agacharse', Icons.airline_seat_legroom_reduced),
+  slide('Deslizamiento', Icons.swipe_down),
+  jump('Saltar', Icons.arrow_upward),
+  run('Correr', Icons.directions_run),
+  reload('Recargar', Icons.refresh),
+  interact('Interactuar', Icons.touch_app),
+  target('Apuntar', Icons.gps_fixed);
+
+  const ButtonGlyph(this.label, this.icon);
+  final String label;
+  final IconData? icon;
+}
+
 enum ButtonShape {
   automatic('Del tema', Icons.category_outlined, null),
   square('Cuadrada', Icons.crop_square, 0),
@@ -12,9 +28,7 @@ enum ButtonShape {
   final double? radius;
 
   String labelFor(Size size) {
-    if (size.width == size.height) return title;
     if (this == square) return 'Rectangular';
-    if (this == round) return 'Cápsula';
     return title;
   }
 }

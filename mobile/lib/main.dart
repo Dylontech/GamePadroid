@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'gamepad.dart';
 import 'guide.dart';
 import 'controller_style.dart';
@@ -194,6 +195,9 @@ class _ControllerPageState extends State<ControllerPage>
   }) =>
       (layout) => TouchKey(
         shape: layout.shapeFor(label),
+        glyph: layout.glyphFor(label),
+        toggle: layout.isToggle(label),
+        hitboxRound: layout.roundHitboxFor(label),
         appearance: appearance,
         label: label,
         color: color,
@@ -212,11 +216,31 @@ class _ControllerPageState extends State<ControllerPage>
   Widget Function(ControlLayout) trigger(String label, bool left) =>
       (layout) => TouchKey(
         shape: layout.shapeFor(label),
+        glyph: layout.glyphFor(label),
+        toggle: layout.isToggle(label),
+        hitboxRound: layout.roundHitboxFor(label),
         appearance: appearance,
         label: label,
         width: 98,
         height: 44,
         color: const Color(0xff9daef9),
+        aimStick: !left && layout.rtAimStick,
+        onDragLook: left || !layout.rtAimStick
+            ? null
+            : (offset) {
+                var sensitivity = layout.rtSensitivity;
+                var distance = offset.distance;
+                var x = offset.dx;
+                var y = offset.dy;
+                if (sensitivity != 1 && distance > 0.12) {
+                  final factor = math.pow(distance, 1 / sensitivity) / distance;
+                  x *= factor;
+                  y *= factor;
+                }
+                sender.state.rx = (x * 32767).round();
+                sender.state.ry = (y * 32767).round();
+                sender.send();
+              },
         onChange: (down) {
           if (left) {
             sender.state.lt = down ? 255 : 0;
@@ -415,6 +439,18 @@ class _ControllerPageState extends State<ControllerPage>
       onEdit: sender.neutral,
       controls: [
         ControlItem(
+          'MIRA',
+          const Rect.fromLTWH(410, 0, 410, 250),
+          (layout) => DragLook(
+            sensitivity: layout.dragLookSensitivity,
+            onChange: (delta) {
+              sender.state.rx = (delta.dx * 32767).round();
+              sender.state.ry = (delta.dy * 32767).round();
+              sender.send();
+            },
+          ),
+        ),
+        ControlItem(
           'LT',
           const Rect.fromLTWH(0, 0, 98, 44),
           trigger('LT', true),
@@ -516,6 +552,7 @@ class _ControllerPageState extends State<ControllerPage>
           const Rect.fromLTWH(0, 60, 140, 140),
           (layout) => AnalogStick(
             sensitivity: layout.leftSensitivity,
+            toggle: layout.isToggle('L'),
             appearance: appearance,
             label: 'L',
             onChange: (offset) {
@@ -539,6 +576,58 @@ class _ControllerPageState extends State<ControllerPage>
             },
           ),
         ),
+        for (var i = 1; i <= 4; i++)
+          ControlItem(
+            'ESPECIAL $i',
+            Rect.fromLTWH(330 + (i - 1) * 52, 180, 48, 48),
+            (layout) {
+              final action = layout.actionFor('ESPECIAL $i');
+              return TouchKey(
+                shape: layout.shapeFor('ESPECIAL $i'),
+                glyph: layout.glyphFor('ESPECIAL $i'),
+                toggle: layout.isToggle('ESPECIAL $i'),
+                hitboxRound: layout.roundHitboxFor('ESPECIAL $i'),
+                appearance: appearance,
+                label: 'ESPECIAL $i',
+                color: mint,
+                onDragLook: action.dragLook
+                    ? (delta) {
+                        sender.state.rx = (delta.dx * 32767).round();
+                        sender.state.ry = (delta.dy * 32767).round();
+                        sender.send();
+                      }
+                    : null,
+                onChange: (down) {
+                  for (final output in action.buttons) {
+                    final bit = const {
+                      'A': 0,
+                      'B': 1,
+                      'X': 2,
+                      'Y': 3,
+                      'LB': 4,
+                      'RB': 5,
+                      'SELECT': 6,
+                      'START': 7,
+                      'HOME': 8,
+                      'L3': 9,
+                      'R3': 10,
+                      '↑': 11,
+                      '↓': 12,
+                      '←': 13,
+                      '→': 14,
+                    }[output];
+                    if (bit == null) continue;
+                    if (down) {
+                      sender.state.buttons |= 1 << bit;
+                    } else {
+                      sender.state.buttons &= ~(1 << bit);
+                    }
+                  }
+                  sender.send();
+                },
+              );
+            },
+          ),
       ],
     );
     return Scaffold(
@@ -752,6 +841,46 @@ class _ControllerPageState extends State<ControllerPage>
   }
 }
 
+class ShapedHitTestBox extends SingleChildRenderObjectWidget {
+  const ShapedHitTestBox({
+    super.key,
+    required super.child,
+    required this.round,
+  });
+
+  final bool round;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderShapedHitTestBox(round);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderShapedHitTestBox renderObject,
+  ) {
+    renderObject.round = round;
+  }
+}
+
+class _RenderShapedHitTestBox extends RenderProxyBox {
+  _RenderShapedHitTestBox(this.round);
+
+  bool round;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (round) {
+      final radius = size.shortestSide / 2;
+      if ((position - size.center(Offset.zero)).distanceSquared >
+          radius * radius) {
+        return false;
+      }
+    }
+    return super.hitTest(result, position: position);
+  }
+}
+
 class TouchKey extends StatefulWidget {
   const TouchKey({
     super.key,
@@ -759,6 +888,11 @@ class TouchKey extends StatefulWidget {
     required this.onChange,
     this.color = paper,
     this.shape = ButtonShape.automatic,
+    this.glyph = ButtonGlyph.letter,
+    this.toggle = false,
+    this.onDragLook,
+    this.aimStick = false,
+    this.hitboxRound = false,
     this.appearance = ControllerStyle.arcade,
     this.width = 56,
     this.height = 48,
@@ -767,6 +901,11 @@ class TouchKey extends StatefulWidget {
   final ValueChanged<bool> onChange;
   final Color color;
   final ButtonShape shape;
+  final ButtonGlyph glyph;
+  final bool toggle;
+  final ValueChanged<Offset>? onDragLook;
+  final bool aimStick;
+  final bool hitboxRound;
   final ControllerStyle appearance;
   final double width, height;
   @override
@@ -775,6 +914,9 @@ class TouchKey extends StatefulWidget {
 
 class _TouchKeyState extends State<TouchKey> {
   final pointers = <int>{};
+  final aimStarts = <int, Offset>{};
+  Offset aimPosition = Offset.zero;
+  bool latched = false;
   void update(int pointer, bool down) {
     final wasPressed = pointers.isNotEmpty;
     if (down) {
@@ -782,57 +924,178 @@ class _TouchKeyState extends State<TouchKey> {
     } else {
       pointers.remove(pointer);
     }
-    if (wasPressed != pointers.isNotEmpty) {
+    if (widget.toggle) {
+      if (down && pointers.length == 1) {
+        latched = !latched;
+        widget.onChange(latched);
+      }
+    } else if (wasPressed != pointers.isNotEmpty) {
       widget.onChange(pointers.isNotEmpty);
+    }
+    if (wasPressed != pointers.isNotEmpty || widget.toggle) {
       setState(() {});
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final pressed = pointers.isNotEmpty;
+    final pressed = widget.toggle ? latched : pointers.isNotEmpty;
     final style = widget.appearance;
     final color = style.keyColor(widget.label, widget.color);
     return Semantics(
       label: style.label(widget.label),
       button: true,
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (e) => update(e.pointer, true),
-        onPointerUp: (e) => update(e.pointer, false),
-        onPointerCancel: (e) => update(e.pointer, false),
-        child: Container(
-          width: widget.width,
-          height: widget.height,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: pressed ? color : style.button,
-            borderRadius: BorderRadius.circular(
-              widget.shape.radius ?? style.radius(widget.label),
-            ),
-            border: Border.all(
-              color: color,
-              width: style == ControllerStyle.minimal ? 1 : 2,
-            ),
-            boxShadow: pressed || style == ControllerStyle.minimal
-                ? []
-                : const [BoxShadow(color: Colors.black, offset: Offset(3, 3))],
-          ),
-          child: Text(
-            style.label(widget.label),
-            style: TextStyle(
-              fontFamily: style == ControllerStyle.arcade
-                  ? 'monospace'
-                  : 'sans-serif',
-              color: pressed ? style.button : color,
-              fontSize: widget.height < 40 ? 11 : 18,
-              fontWeight: FontWeight.w900,
+      child: ShapedHitTestBox(
+        round: widget.hitboxRound,
+        child: Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (e) {
+            aimStarts[e.pointer] = e.localPosition;
+            update(e.pointer, true);
+          },
+          onPointerMove: (e) {
+            if (widget.onDragLook == null) return;
+            final start = aimStarts[e.pointer];
+            if (start == null) return;
+            final delta = (e.localPosition - start) / 120;
+            final distance = delta.distance;
+            final limited = distance > 1 ? delta / distance : delta;
+            if (widget.aimStick) {
+              setState(() => aimPosition = limited);
+            }
+            widget.onDragLook!(Offset(limited.dx, -limited.dy));
+          },
+          onPointerUp: (e) {
+            aimStarts.remove(e.pointer);
+            if (widget.aimStick) {
+              setState(() => aimPosition = Offset.zero);
+            }
+            if (widget.onDragLook != null) {
+              widget.onDragLook!(Offset.zero);
+            }
+            update(e.pointer, false);
+          },
+          onPointerCancel: (e) {
+            aimStarts.remove(e.pointer);
+            if (widget.aimStick) {
+              setState(() => aimPosition = Offset.zero);
+            }
+            if (widget.onDragLook != null) {
+              widget.onDragLook!(Offset.zero);
+            }
+            update(e.pointer, false);
+          },
+          child: Transform.translate(
+            offset: widget.aimStick ? aimPosition * 18 : Offset.zero,
+            child: Container(
+              width: widget.hitboxRound
+                  ? math.min(widget.width, widget.height) *
+                        (widget.aimStick && pressed ? 1.20 : 1)
+                  : (widget.aimStick && pressed
+                        ? widget.width * 1.20
+                        : widget.width),
+              height: widget.hitboxRound
+                  ? math.min(widget.width, widget.height) *
+                        (widget.aimStick && pressed ? 1.20 : 1)
+                  : (widget.aimStick && pressed
+                        ? widget.height * 1.20
+                        : widget.height),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: pressed ? color : style.button,
+                shape: widget.shape == ButtonShape.round
+                    ? BoxShape.circle
+                    : BoxShape.rectangle,
+                borderRadius: widget.shape == ButtonShape.round
+                    ? null
+                    : BorderRadius.circular(
+                        widget.shape.radius ?? style.radius(widget.label),
+                      ),
+                border: Border.all(
+                  color: color,
+                  width: style == ControllerStyle.minimal ? 1 : 2,
+                ),
+                boxShadow: pressed || style == ControllerStyle.minimal
+                    ? []
+                    : const [
+                        BoxShadow(color: Colors.black, offset: Offset(3, 3)),
+                      ],
+              ),
+              child: widget.glyph.icon == null
+                  ? Text(
+                      style.label(widget.label),
+                      style: TextStyle(
+                        fontFamily: style == ControllerStyle.arcade
+                            ? 'monospace'
+                            : 'sans-serif',
+                        color: pressed ? style.button : color,
+                        fontSize: widget.height < 40 ? 11 : 18,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    )
+                  : Icon(
+                      widget.glyph.icon,
+                      color: pressed ? style.button : color,
+                      size: widget.height < 40 ? 14 : 22,
+                    ),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+class DragLook extends StatefulWidget {
+  const DragLook({super.key, required this.onChange, this.sensitivity = 1});
+  final ValueChanged<Offset> onChange;
+  final double sensitivity;
+
+  @override
+  State<DragLook> createState() => _DragLookState();
+}
+
+class _DragLookState extends State<DragLook> {
+  int? pointer;
+  Offset? start;
+
+  void release(int id) {
+    if (pointer != id) return;
+    pointer = null;
+    start = null;
+    widget.onChange(Offset.zero);
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Drag to look',
+    child: Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (event) {
+        if (pointer == null) {
+          pointer = event.pointer;
+          start = event.localPosition;
+        }
+      },
+      onPointerMove: (event) {
+        if (pointer != event.pointer || start == null) return;
+        var delta = (event.localPosition - start!) / 120;
+        final distance = delta.distance;
+        if (distance > 1) delta /= distance;
+        var output = delta;
+        if (widget.sensitivity != 1 && output.distance > 0.12) {
+          final factor =
+              math.pow(output.distance, 1 / widget.sensitivity) /
+              output.distance;
+          output *= factor;
+        }
+        widget.onChange(Offset(output.dx, -output.dy));
+      },
+      onPointerUp: (event) => release(event.pointer),
+      onPointerCancel: (event) => release(event.pointer),
+      child: const SizedBox.expand(),
+    ),
+  );
 }
 
 class AnalogStick extends StatefulWidget {
@@ -842,11 +1105,13 @@ class AnalogStick extends StatefulWidget {
     required this.onChange,
     this.sensitivity = 1,
     this.appearance = ControllerStyle.arcade,
+    this.toggle = false,
   });
   final ControllerStyle appearance;
   final String label;
   final ValueChanged<Offset> onChange;
   final double sensitivity;
+  final bool toggle;
   @override
   State<AnalogStick> createState() => _AnalogStickState();
 }
@@ -874,10 +1139,10 @@ class _AnalogStickState extends State<AnalogStick> {
   void release(int id) {
     if (pointer != id) return;
     pointer = null;
-    setState(() {
-      position = Offset.zero;
-    });
-    widget.onChange(Offset.zero);
+    if (!widget.toggle) {
+      setState(() => position = Offset.zero);
+      widget.onChange(Offset.zero);
+    }
   }
 
   @override
@@ -887,6 +1152,10 @@ class _AnalogStickState extends State<AnalogStick> {
       behavior: HitTestBehavior.opaque,
       onPointerDown: (e) {
         if (pointer == null) {
+          if (widget.toggle && position != Offset.zero) {
+            setState(() => position = Offset.zero);
+            widget.onChange(Offset.zero);
+          }
           pointer = e.pointer;
           move(e.localPosition);
         }

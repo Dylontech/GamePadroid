@@ -39,6 +39,31 @@ void main() {
     ]);
   });
 
+  testWidgets('Circular hitbox rejects corners without changing button shape', (
+    tester,
+  ) async {
+    final events = <bool>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: TouchKey(
+            label: 'A',
+            shape: ButtonShape.automatic,
+            hitboxRound: true,
+            onChange: events.add,
+          ),
+        ),
+      ),
+    );
+
+    final key = find.byType(TouchKey);
+    expect(tester.widget<TouchKey>(key).shape, ButtonShape.automatic);
+    await tester.tapAt(tester.getTopLeft(key) + const Offset(2, 2));
+    expect(events, isEmpty);
+    await tester.tap(key);
+    expect(events, [true, false]);
+  });
+
   testWidgets('Stick sensitivity keeps the dead zone and full radial range', (
     tester,
   ) async {

@@ -172,6 +172,14 @@ void main() {
     await tap(tester, find.byTooltip('Forma del botón'));
     await tap(tester, find.text('Circular'));
     expect(shape(a), ButtonShape.round);
+    expect(
+      tester
+          .widget<TouchKey>(
+            find.descendant(of: a, matching: find.byType(TouchKey)),
+          )
+          .hitboxRound,
+      isTrue,
+    );
     expect(shape(b), ButtonShape.automatic);
     await tap(tester, b);
     await tap(tester, find.byTooltip('Ocultar control'));
@@ -194,6 +202,45 @@ void main() {
     await tap(tester, find.text('GUARDAR'));
     expect(b, findsOneWidget);
     expect(jsonDecode(stored!)['hidden'], isEmpty);
+  });
+
+  testWidgets('Circular hitboxes are independent and persist per button', (
+    tester,
+  ) async {
+    final a = find.byKey(const ValueKey('A'));
+    TouchKey touchKey() => tester.widget<TouchKey>(
+      find.descendant(of: a, matching: find.byType(TouchKey)),
+    );
+    BoxShape outlineShape() {
+      final decoration = tester
+          .widget<DecoratedBox>(
+            find.descendant(
+              of: a,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is DecoratedBox &&
+                    widget.position == DecorationPosition.foreground,
+              ),
+            ),
+          )
+          .decoration;
+      return (decoration as BoxDecoration).shape;
+    }
+
+    await open(tester);
+    await edit(tester);
+    await tap(tester, a);
+    await tap(tester, find.byTooltip('Activar área táctil circular'));
+    expect(touchKey().shape, ButtonShape.automatic);
+    expect(touchKey().hitboxRound, isTrue);
+    expect(outlineShape(), BoxShape.circle);
+
+    await tap(tester, find.text('GUARDAR'));
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+    expect(touchKey().shape, ButtonShape.automatic);
+    expect(touchKey().hitboxRound, isTrue);
+    expect(jsonDecode(stored!)['hitboxes']['A'], isTrue);
   });
 
   testWidgets('Move, resize, save and reload a control', (tester) async {
