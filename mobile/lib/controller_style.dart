@@ -1,5 +1,24 @@
 import 'package:flutter/material.dart';
 
+enum ButtonShape {
+  automatic('Del tema', Icons.category_outlined, null),
+  square('Cuadrada', Icons.crop_square, 0),
+  rounded('Redondeada', Icons.rounded_corner, 10),
+  round('Circular', Icons.circle_outlined, 50);
+
+  const ButtonShape(this.title, this.icon, this.radius);
+  final String title;
+  final IconData icon;
+  final double? radius;
+
+  String labelFor(Size size) {
+    if (size.width == size.height) return title;
+    if (this == square) return 'Rectangular';
+    if (this == round) return 'Cápsula';
+    return title;
+  }
+}
+
 enum ControllerStyle {
   arcade(
     'Arcade',

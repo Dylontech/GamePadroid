@@ -3,12 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-class ControlItem {
-  const ControlItem(this.id, this.bounds, this.child);
-  final String id;
-  final Rect bounds;
-  final Widget child;
-}
+import 'control_layout.dart';
+import 'controller_style.dart';
+import 'stick_settings.dart';
 
 /// A fixed coordinate space keeps saved layouts consistent across screen sizes.
 class ControlSurface extends StatefulWidget {
@@ -35,22 +32,12 @@ class ControlSurface extends StatefulWidget {
 
 class _ControlSurfaceState extends State<ControlSurface> {
   static const storage = MethodChannel('gamepadroid/layout');
-  Map<String, Rect> layout = {}, saved = {};
+  ControlLayout layout = ControlLayout();
+  late ControlLayout saved;
   bool toolsBelow = false, dragging = false;
   bool editing = false, loading = true, saving = false;
   String? selected;
   int epoch = 0;
-
-  Rect bounds(ControlItem item) => layout[item.id] ?? item.bounds;
-
-  Rect constrain(Rect rect) {
-    return Rect.fromLTWH(
-      rect.left.clamp(0, 820 - rect.width).toDouble(),
-      rect.top.clamp(0, 250 - rect.height).toDouble(),
-      rect.width,
-      rect.height,
-    );
-  }
 
   @override
   void initState() {
@@ -60,7 +47,8 @@ class _ControlSurfaceState extends State<ControlSurface> {
 
   void beginEditing() {
     widget.onEdit();
-    saved = Map.of(layout);
+    saved = layout;
+    layout = ControlLayout.copy(saved);
     selected = widget.controls.first.id;
     toolsBelow = false;
     editing = true;
@@ -77,24 +65,7 @@ class _ControlSurfaceState extends State<ControlSurface> {
     try {
       final raw = await storage.invokeMethod<String>('load');
       if (raw != null) {
-        final data = jsonDecode(raw) as Map<String, dynamic>;
-        for (final item in widget.controls) {
-          final values = data[item.id];
-          if (values is! List ||
-              values.length != 3 ||
-              values.any((v) => v is! num || !v.isFinite)) {
-            continue;
-          }
-          final scale = (values[2] as num).toDouble().clamp(0.6, 1.6);
-          layout[item.id] = constrain(
-            Rect.fromLTWH(
-              (values[0] as num).toDouble(),
-              (values[1] as num).toDouble(),
-              item.bounds.width * scale,
-              item.bounds.height * scale,
-            ),
-          );
-        }
+        layout = ControlLayout.fromJson(jsonDecode(raw), widget.controls);
       }
     } catch (_) {
       // Missing or invalid preferences leave the default controls usable.
@@ -110,14 +81,7 @@ class _ControlSurfaceState extends State<ControlSurface> {
   Future<void> save() async {
     setState(() => saving = true);
     try {
-      final data = {
-        for (final item in widget.controls)
-          item.id: [
-            bounds(item).left,
-            bounds(item).top,
-            bounds(item).width / item.bounds.width,
-          ],
-      };
+      final data = layout.toJson(widget.controls);
       await storage.invokeMethod<void>('save', jsonEncode(data));
       if (mounted) {
         setState(() {
@@ -139,17 +103,38 @@ class _ControlSurfaceState extends State<ControlSurface> {
   }
 
   Widget tools() {
-    final item = selected == null
-        ? null
-        : widget.controls.firstWhere((item) => item.id == selected);
+    final items = widget.controls.where(layout.includes);
+    final item = items.firstWhere((item) => item.id == selected);
+    final hidden = layout.hidden.contains(item.id);
+    final scale = layout.bounds(item).width / item.bounds.width;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          width: 115,
-          child: Text(
-            'Tamaño ${item?.id ?? ""}',
-            style: const TextStyle(fontSize: 12),
+        PopupMenuButton<String>(
+          tooltip: 'Seleccionar control',
+          enabled: !saving,
+          onSelected: (id) => setState(() => selected = id),
+          itemBuilder: (context) => [
+            for (final control in items)
+              PopupMenuItem(
+                value: control.id,
+                child: Row(
+                  children: [
+                    Expanded(child: Text(control.id)),
+                    if (layout.hidden.contains(control.id))
+                      const Icon(Icons.visibility_off_outlined),
+                  ],
+                ),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Row(
+              children: [
+                Text('Tamaño ${item.id}', style: const TextStyle(fontSize: 12)),
+                const Icon(Icons.arrow_drop_down),
+              ],
+            ),
           ),
         ),
         SizedBox(
@@ -158,18 +143,15 @@ class _ControlSurfaceState extends State<ControlSurface> {
             min: 0.6,
             max: 1.6,
             divisions: 20,
-            value: item == null
-                ? 1
-                : (bounds(item).width / item.bounds.width).clamp(0.6, 1.6),
-            label: item == null
-                ? ''
-                : '${(bounds(item).width / item.bounds.width * 100).round()}%',
-            onChanged: item == null || saving
+            value: scale.clamp(0.6, 1.6),
+            label: '${(scale * 100).round()}%',
+            onChanged: saving
                 ? null
                 : (scale) {
                     setState(() {
-                      final rect = bounds(item);
-                      layout[item.id] = constrain(
+                      final rect = layout.bounds(item);
+                      layout.place(
+                        item,
                         Rect.fromCenter(
                           center: rect.center,
                           width: item.bounds.width * scale,
@@ -180,7 +162,58 @@ class _ControlSurfaceState extends State<ControlSurface> {
                   },
           ),
         ),
-        if (widget.originalView) const Spacer(),
+        if (item.isButton)
+          PopupMenuButton<ButtonShape>(
+            tooltip: 'Forma del botón',
+            enabled: !saving,
+            icon: Icon(layout.shapeFor(item.id).icon),
+            initialValue: layout.shapeFor(item.id),
+            onSelected: (shape) =>
+                setState(() => layout.shapes[item.id] = shape),
+            itemBuilder: (context) => [
+              for (final shape in ButtonShape.values)
+                PopupMenuItem(
+                  value: shape,
+                  child: Row(
+                    children: [
+                      Icon(shape.icon),
+                      const SizedBox(width: 12),
+                      Flexible(child: Text(shape.labelFor(item.bounds.size))),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        IconButton(
+          tooltip: hidden ? 'Mostrar control' : 'Ocultar control',
+          icon: Icon(
+            hidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+          ),
+          onPressed: saving
+              ? null
+              : () => setState(() {
+                  if (hidden) {
+                    layout.hidden.remove(item.id);
+                  } else {
+                    layout.hidden.add(item.id);
+                  }
+                }),
+        ),
+        TextButton.icon(
+          icon: const Icon(Icons.tune),
+          label: const Text('Sticks y cruceta'),
+          onPressed: saving
+              ? null
+              : () async {
+                  final changed = await editSticks(context, layout);
+                  if (!mounted || !changed) return;
+                  setState(() {
+                    if (!layout.includes(item)) {
+                      selected = layout.usePad ? 'Cruceta' : '↑';
+                    }
+                  });
+                },
+        ),
         if (!widget.originalView)
           IconButton(
             tooltip: 'Mover herramientas',
@@ -193,7 +226,12 @@ class _ControlSurfaceState extends State<ControlSurface> {
           ),
         IconButton(
           tooltip: 'Restablecer controles',
-          onPressed: saving ? null : () => setState(() => layout = {}),
+          onPressed: saving
+              ? null
+              : () => setState(() {
+                  layout = ControlLayout();
+                  if (item.isPad) selected = '↑';
+                }),
           icon: const Icon(Icons.restore),
         ),
         TextButton(
@@ -219,7 +257,12 @@ class _ControlSurfaceState extends State<ControlSurface> {
     if (widget.originalView) {
       return Column(
         children: [
-          SizedBox(height: 40, child: editing ? tools() : null),
+          SizedBox(
+            height: 40,
+            child: editing
+                ? FittedBox(fit: BoxFit.scaleDown, child: tools())
+                : null,
+          ),
           Expanded(child: canvas()),
         ],
       );
@@ -234,7 +277,7 @@ class _ControlSurfaceState extends State<ControlSurface> {
                 ? Alignment.bottomCenter
                 : Alignment.topCenter,
             child: FractionallySizedBox(
-              widthFactor: 0.72,
+              widthFactor: 0.80,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Material(
@@ -311,17 +354,22 @@ class _ControlSurfaceState extends State<ControlSurface> {
         (size.height - rect.height) / (250 - rect.height),
       );
       Rect displayed(ControlItem control) {
-        final rect = bounds(control);
+        final rect = layout.bounds(control);
         final factor = travel(rect);
         return rect.topLeft.scale(factor.dx, factor.dy) & rect.size;
       }
 
+      final controls = widget.controls.where(
+        (control) =>
+            layout.includes(control) &&
+            (editing || !layout.hidden.contains(control.id)),
+      );
       return FittedBox(
         child: SizedBox.fromSize(
           size: size,
           child: Stack(
             children: [
-              for (final control in widget.controls)
+              for (final control in controls)
                 Positioned.fromRect(
                   key: ValueKey(control.id),
                   rect: displayed(control),
@@ -339,9 +387,10 @@ class _ControlSurfaceState extends State<ControlSurface> {
                     onPanUpdate: !editing || saving
                         ? null
                         : (details) => setState(() {
-                            final rect = bounds(control);
+                            final rect = layout.bounds(control);
                             final factor = travel(rect);
-                            layout[control.id] = constrain(
+                            layout.place(
+                              control,
                               rect.shift(
                                 details.delta.scale(
                                   1 / factor.dx,
@@ -361,6 +410,7 @@ class _ControlSurfaceState extends State<ControlSurface> {
                         ? null
                         : () => setState(() => dragging = false),
                     child: DecoratedBox(
+                      position: DecorationPosition.foreground,
                       decoration: BoxDecoration(
                         border: editing && selected == control.id
                             ? Border.all(color: Colors.white, width: 3)
@@ -375,7 +425,12 @@ class _ControlSurfaceState extends State<ControlSurface> {
                             height: control.bounds.height,
                             child: KeyedSubtree(
                               key: ValueKey('${widget.generation}-$epoch'),
-                              child: control.child,
+                              child: layout.hidden.contains(control.id)
+                                  ? Opacity(
+                                      opacity: 0.32,
+                                      child: control.build(layout),
+                                    )
+                                  : control.build(layout),
                             ),
                           ),
                         ),
@@ -385,7 +440,7 @@ class _ControlSurfaceState extends State<ControlSurface> {
                 ),
 
               if (!editing && !widget.originalView)
-                settingsShortcut(size, widget.controls.map(displayed).toList()),
+                settingsShortcut(size, controls.map(displayed).toList()),
             ],
           ),
         ),

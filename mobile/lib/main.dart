@@ -4,7 +4,9 @@ import 'package:flutter/services.dart';
 import 'gamepad.dart';
 import 'guide.dart';
 import 'controller_style.dart';
+import 'control_layout.dart';
 import 'control_surface.dart';
+import 'direction_pad.dart';
 import 'pairing.dart';
 import 'qr_scanner.dart';
 
@@ -183,43 +185,47 @@ class _ControllerPageState extends State<ControllerPage>
     await connect();
   }
 
-  Widget button(
+  Widget Function(ControlLayout) button(
     String label,
     int bit, {
     Color color = paper,
     double width = 56,
     double height = 48,
-  }) => TouchKey(
-    appearance: appearance,
-    label: label,
-    color: color,
-    width: width,
-    height: height,
-    onChange: (down) {
-      if (down) {
-        sender.state.buttons |= 1 << bit;
-      } else {
-        sender.state.buttons &= ~(1 << bit);
-      }
-      sender.send();
-    },
-  );
+  }) =>
+      (layout) => TouchKey(
+        shape: layout.shapeFor(label),
+        appearance: appearance,
+        label: label,
+        color: color,
+        width: width,
+        height: height,
+        onChange: (down) {
+          if (down) {
+            sender.state.buttons |= 1 << bit;
+          } else {
+            sender.state.buttons &= ~(1 << bit);
+          }
+          sender.send();
+        },
+      );
 
-  Widget trigger(String label, bool left) => TouchKey(
-    appearance: appearance,
-    label: label,
-    width: 98,
-    height: 44,
-    color: const Color(0xff9daef9),
-    onChange: (down) {
-      if (left) {
-        sender.state.lt = down ? 255 : 0;
-      } else {
-        sender.state.rt = down ? 255 : 0;
-      }
-      sender.send();
-    },
-  );
+  Widget Function(ControlLayout) trigger(String label, bool left) =>
+      (layout) => TouchKey(
+        shape: layout.shapeFor(label),
+        appearance: appearance,
+        label: label,
+        width: 98,
+        height: 44,
+        color: const Color(0xff9daef9),
+        onChange: (down) {
+          if (left) {
+            sender.state.lt = down ? 255 : 0;
+          } else {
+            sender.state.rt = down ? 255 : 0;
+          }
+          sender.send();
+        },
+      );
 
   bool loadingSettings = true, savingSettings = false;
   bool originalView = false;
@@ -449,6 +455,18 @@ class _ControllerPageState extends State<ControllerPage>
           button('↓', 12, width: 48, height: 48, color: paper),
         ),
         ControlItem(
+          'Cruceta',
+          const Rect.fromLTWH(170, 60, 148, 148),
+          (_) => DirectionPad(
+            appearance: appearance,
+            onChange: (mask) {
+              sender.state.buttons =
+                  (sender.state.buttons & ~DirectionPad.mask) | mask;
+              sender.send();
+            },
+          ),
+        ),
+        ControlItem(
           'Y',
           const Rect.fromLTWH(720, 60, 48, 48),
           button('Y', 3, width: 48, height: 48, color: const Color(0xffffd36d)),
@@ -496,7 +514,8 @@ class _ControllerPageState extends State<ControllerPage>
         ControlItem(
           'L',
           const Rect.fromLTWH(0, 60, 140, 140),
-          AnalogStick(
+          (layout) => AnalogStick(
+            sensitivity: layout.leftSensitivity,
             appearance: appearance,
             label: 'L',
             onChange: (offset) {
@@ -509,7 +528,8 @@ class _ControllerPageState extends State<ControllerPage>
         ControlItem(
           'R',
           const Rect.fromLTWH(510, 60, 140, 140),
-          AnalogStick(
+          (layout) => AnalogStick(
+            sensitivity: layout.rightSensitivity,
             appearance: appearance,
             label: 'R',
             onChange: (offset) {
@@ -738,6 +758,7 @@ class TouchKey extends StatefulWidget {
     required this.label,
     required this.onChange,
     this.color = paper,
+    this.shape = ButtonShape.automatic,
     this.appearance = ControllerStyle.arcade,
     this.width = 56,
     this.height = 48,
@@ -745,6 +766,7 @@ class TouchKey extends StatefulWidget {
   final String label;
   final ValueChanged<bool> onChange;
   final Color color;
+  final ButtonShape shape;
   final ControllerStyle appearance;
   final double width, height;
   @override
@@ -785,7 +807,9 @@ class _TouchKeyState extends State<TouchKey> {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: pressed ? color : style.button,
-            borderRadius: BorderRadius.circular(style.radius(widget.label)),
+            borderRadius: BorderRadius.circular(
+              widget.shape.radius ?? style.radius(widget.label),
+            ),
             border: Border.all(
               color: color,
               width: style == ControllerStyle.minimal ? 1 : 2,
@@ -816,11 +840,13 @@ class AnalogStick extends StatefulWidget {
     super.key,
     required this.label,
     required this.onChange,
+    this.sensitivity = 1,
     this.appearance = ControllerStyle.arcade,
   });
   final ControllerStyle appearance;
   final String label;
   final ValueChanged<Offset> onChange;
+  final double sensitivity;
   @override
   State<AnalogStick> createState() => _AnalogStickState();
 }
@@ -830,11 +856,19 @@ class _AnalogStickState extends State<AnalogStick> {
   Offset position = Offset.zero;
   void move(Offset local) {
     var value = (local - const Offset(70, 70)) / 44;
-    if (value.distance > 1) value = value / value.distance;
+    final distance = value.distance;
+    // Shape the radial response without changing the dead zone or full travel.
+    if (distance < 0.12) {
+      value = Offset.zero;
+    } else if (distance > 1) {
+      value = value / distance;
+    } else if (widget.sensitivity != 1) {
+      value = value * (math.pow(distance, 1 / widget.sensitivity) / distance);
+    }
     setState(() {
       position = value;
     });
-    widget.onChange(value.distance < 0.12 ? Offset.zero : value);
+    widget.onChange(value);
   }
 
   void release(int id) {

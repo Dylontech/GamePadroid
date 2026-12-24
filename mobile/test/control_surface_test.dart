@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gamepadroid/main.dart';
 import 'settings_mock.dart';
 import 'package:gamepadroid/control_surface.dart';
+import 'package:gamepadroid/controller_style.dart';
+import 'package:gamepadroid/direction_pad.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -41,6 +43,158 @@ void main() {
         ),
       )
       .letRect;
+
+  Future<void> tap(WidgetTester tester, Finder target) async {
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> edit(WidgetTester tester) async {
+    await tap(tester, find.byTooltip('Ajustes'));
+    await tap(tester, find.text('EDITAR CONTROLES'));
+  }
+
+  testWidgets(
+    'Original view loads valid controls despite invalid preferences',
+    (tester) async {
+      tester.view.physicalSize = const Size(640, 320);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      mockSettings({'introComplete': true, 'originalView': true});
+      stored = jsonEncode({
+        'usePad': true,
+        'leftSensitivity': -1,
+        'rightSensitivity': 'invalid',
+        'shapes': {'A': 'invalid', 'LT': 'round'},
+        'hidden': ['X', 'unknown'],
+      });
+      await open(tester);
+      expect(find.byType(DirectionPad), findsOneWidget);
+      expect(find.byKey(const ValueKey('X')), findsNothing);
+      expect(
+        tester
+            .widgetList<AnalogStick>(find.byType(AnalogStick))
+            .map((s) => s.sensitivity),
+        [0.5, 1],
+      );
+      await edit(tester);
+      await tap(tester, find.byTooltip('Forma del botón'));
+      await tap(tester, find.text('Rectangular'));
+      await tap(tester, find.text('Sticks y cruceta'));
+      await tap(tester, find.text('Usar cruceta en lugar de flechas'));
+      await tap(tester, find.text('CANCELAR').last);
+      await tap(tester, find.text('GUARDAR'));
+      expect(find.byType(DirectionPad), findsOneWidget);
+      expect(jsonDecode(stored!)['shapes'], {'LT': 'square'});
+    },
+  );
+
+  testWidgets('Independent stick settings and swappable D-pad persist', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(740, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    stored = jsonEncode({
+      '↑': [250, 70, 0.8],
+    });
+    await open(tester);
+    final arrow = bounds(tester, '↑');
+    await edit(tester);
+    await tap(tester, find.byKey(const ValueKey('↑')));
+    await tap(tester, find.text('Sticks y cruceta'));
+    await tester.drag(
+      find.byKey(const ValueKey('Sensibilidad Izquierdo')),
+      const Offset(300, 0),
+    );
+    await tester.drag(
+      find.byKey(const ValueKey('Sensibilidad Derecho')),
+      const Offset(-300, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('200%'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    await tap(tester, find.text('Usar cruceta en lugar de flechas'));
+    await tap(tester, find.text('LISTO'));
+    expect(find.text('Tamaño Cruceta'), findsOneWidget);
+    expect(find.byKey(const ValueKey('↑')), findsNothing);
+    await tester.drag(
+      find.byKey(const ValueKey('Cruceta')),
+      const Offset(30, 20),
+    );
+    await tester.pumpAndSettle();
+    final pad = bounds(tester, 'Cruceta');
+    await tap(tester, find.text('GUARDAR'));
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+    expect(bounds(tester, 'Cruceta'), pad);
+    expect(
+      tester
+          .widgetList<AnalogStick>(find.byType(AnalogStick))
+          .map((s) => s.sensitivity),
+      [2, 0.5],
+    );
+    await edit(tester);
+    await tap(tester, find.byKey(const ValueKey('Cruceta')));
+    await tap(tester, find.text('Sticks y cruceta'));
+    await tap(tester, find.text('Usar cruceta en lugar de flechas'));
+    await tap(tester, find.text('LISTO'));
+    expect(bounds(tester, '↑'), rectMoreOrLessEquals(arrow));
+    await tap(tester, find.text('CANCELAR'));
+    expect(bounds(tester, 'Cruceta'), pad);
+    await edit(tester);
+    await tap(tester, find.byTooltip('Restablecer controles'));
+    await tap(tester, find.text('GUARDAR'));
+    expect(find.byType(DirectionPad), findsNothing);
+    expect(
+      tester
+          .widgetList<AnalogStick>(find.byType(AnalogStick))
+          .map((s) => s.sensitivity),
+      [1, 1],
+    );
+  });
+
+  testWidgets('Shape and visibility can be saved, cancelled and restored', (
+    tester,
+  ) async {
+    final a = find.byKey(const ValueKey('A'));
+    final b = find.byKey(const ValueKey('B'));
+    ButtonShape shape(Finder key) => tester
+        .widget<TouchKey>(
+          find.descendant(of: key, matching: find.byType(TouchKey)),
+        )
+        .shape;
+    await open(tester);
+    await edit(tester);
+    await tap(tester, a);
+    await tap(tester, find.byTooltip('Forma del botón'));
+    await tap(tester, find.text('Circular'));
+    expect(shape(a), ButtonShape.round);
+    expect(shape(b), ButtonShape.automatic);
+    await tap(tester, b);
+    await tap(tester, find.byTooltip('Ocultar control'));
+    await tap(tester, find.text('GUARDAR'));
+    expect(b, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+    expect(shape(a), ButtonShape.round);
+    expect(b, findsNothing);
+    await edit(tester);
+    await tap(tester, find.byTooltip('Restablecer controles'));
+    expect(shape(a), ButtonShape.automatic);
+    await tap(tester, find.text('CANCELAR'));
+    expect(shape(a), ButtonShape.round);
+    expect(b, findsNothing);
+    await edit(tester);
+    await tap(tester, find.byTooltip('Seleccionar control'));
+    await tap(tester, find.widgetWithText(PopupMenuItem<String>, 'B'));
+    await tap(tester, find.byTooltip('Mostrar control'));
+    await tap(tester, find.text('GUARDAR'));
+    expect(b, findsOneWidget);
+    expect(jsonDecode(stored!)['hidden'], isEmpty);
+  });
 
   testWidgets('Move, resize, save and reload a control', (tester) async {
     await open(tester);
@@ -123,7 +277,9 @@ void main() {
     },
   );
 
-  testWidgets('Full screen reaches top and bottom without moving on save', (tester) async {
+  testWidgets('Full screen reaches top and bottom without moving on save', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(800, 360);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

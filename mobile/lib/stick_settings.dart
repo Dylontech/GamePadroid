@@ -1,0 +1,87 @@
+import 'package:flutter/material.dart';
+import 'control_layout.dart';
+
+Future<bool> editSticks(BuildContext context, ControlLayout layout) async {
+  var left = layout.leftSensitivity;
+  var right = layout.rightSensitivity;
+  var pad = layout.usePad;
+  final apply = await showDialog<bool>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, update) {
+        Widget sensitivity(
+          String name,
+          double value,
+          ValueChanged<double> change,
+        ) => Row(
+          children: [
+            SizedBox(width: 100, child: Text(name)),
+            Expanded(
+              child: Slider(
+                key: ValueKey('Sensibilidad $name'),
+                min: 0.5,
+                max: 2,
+                divisions: 30,
+                value: value,
+                onChanged: (value) => update(() => change(value)),
+              ),
+            ),
+            SizedBox(
+              width: 52,
+              child: Text(
+                '${(value * 100).round()}%',
+                textAlign: TextAlign.end,
+              ),
+            ),
+          ],
+        );
+
+        return Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          child: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Sensibilidad de los sticks',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  sensitivity('Izquierdo', left, (value) => left = value),
+                  sensitivity('Derecho', right, (value) => right = value),
+                  const Divider(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Usar cruceta en lugar de flechas'),
+                    value: pad,
+                    onChanged: (value) => update(() => pad = value),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, false),
+                        child: const Text('CANCELAR'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('LISTO'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  if (apply != true) return false;
+  layout.leftSensitivity = left;
+  layout.rightSensitivity = right;
+  layout.usePad = pad;
+  return true;
+}
