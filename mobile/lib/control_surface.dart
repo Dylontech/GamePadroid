@@ -7,6 +7,12 @@ import 'control_layout.dart';
 import 'controller_style.dart';
 import 'stick_settings.dart';
 
+/// Scales drawing and touch coordinates together, for controls whose geometry
+/// is defined in fixed units.
+Widget scaledControl(Size size, Widget child) => FittedBox(
+  child: SizedBox.fromSize(size: size, child: child),
+);
+
 /// A fixed coordinate space keeps saved layouts consistent across screen sizes.
 class ControlSurface extends StatefulWidget {
   const ControlSurface({
@@ -147,10 +153,10 @@ class _ControlSurfaceState extends State<ControlSurface> {
         SizedBox(
           width: 145,
           child: Slider(
-            min: 0.6,
-            max: 1.6,
-            divisions: 20,
-            value: scale.clamp(0.6, 1.6),
+            min: ControlItem.minScale,
+            max: item.maxScale,
+            divisions: ((item.maxScale - ControlItem.minScale) * 20).round(),
+            value: scale.clamp(ControlItem.minScale, item.maxScale),
             label: '${(scale * 100).round()}%',
             onChanged: saving
                 ? null
@@ -242,8 +248,9 @@ class _ControlSurfaceState extends State<ControlSurface> {
             onPressed: saving
                 ? null
                 : () => setState(() {
-                    if (!layout.toggles.add(item.id))
+                    if (!layout.toggles.add(item.id)) {
                       layout.toggles.remove(item.id);
+                    }
                   }),
             icon: Icon(
               layout.isToggle(item.id) ? Icons.lock : Icons.touch_app_outlined,
@@ -459,14 +466,30 @@ class _ControlSurfaceState extends State<ControlSurface> {
       );
       // Position as a fraction of the available travel on both axes.
       // The stored layout stays in the original 820 x 250 coordinate space.
+      // A control that fills an axis has no travel there.
+      double axis(double available, double free) =>
+          free > 0 ? available / free : 1;
       Offset travel(Rect rect) => Offset(
-        (size.width - rect.width) / (820 - rect.width),
-        (size.height - rect.height) / (250 - rect.height),
+        axis(size.width - rect.width, 820 - rect.width),
+        axis(size.height - rect.height, 250 - rect.height),
       );
       Rect displayed(ControlItem control) {
         final rect = layout.bounds(control);
         final factor = travel(rect);
         return rect.topLeft.scale(factor.dx, factor.dy) & rect.size;
+      }
+
+      final look = widget.controls.firstWhere((control) => control.isDragLook);
+      // Unlike the buttons, this area stretches with the canvas.
+      Rect lookArea() {
+        final rect = layout.bounds(look);
+        final x = size.width / 820, y = size.height / 250;
+        return Rect.fromLTRB(
+          rect.left * x,
+          rect.top * y,
+          rect.right * x,
+          rect.bottom * y,
+        );
       }
 
       final controls = widget.controls.where(
@@ -479,6 +502,16 @@ class _ControlSurfaceState extends State<ControlSurface> {
           size: size,
           child: Stack(
             children: [
+              // Below the buttons, so they stay playable inside its area.
+              if (layout.dragLook)
+                Positioned.fromRect(
+                  key: const ValueKey('MIRA'),
+                  rect: lookArea(),
+                  child: IgnorePointer(
+                    ignoring: editing || loading,
+                    child: look.build(layout),
+                  ),
+                ),
               for (final control in controls.where(
                 (control) => control.id != 'MIRA',
               ))
@@ -533,17 +566,20 @@ class _ControlSurfaceState extends State<ControlSurface> {
                       ),
                       child: IgnorePointer(
                         ignoring: editing || loading,
-                        child: SizedBox(
-                          width: control.bounds.width,
-                          height: control.bounds.height,
-                          child: KeyedSubtree(
-                            key: ValueKey('${widget.generation}-$epoch'),
-                            child: layout.hidden.contains(control.id)
-                                ? Opacity(
-                                    opacity: 0.32,
-                                    child: control.build(layout),
-                                  )
-                                : control.build(layout),
+                        child: KeyedSubtree(
+                          key: ValueKey('${widget.generation}-$epoch'),
+                          child: Opacity(
+                            opacity: layout.hidden.contains(control.id)
+                                ? 0.32
+                                : 1,
+                            // Buttons adapt to their own size, which keeps the
+                            // drag-to-aim distance independent of it.
+                            child: control.isButton
+                                ? control.build(layout)
+                                : scaledControl(
+                                    control.bounds.size,
+                                    control.build(layout),
+                                  ),
                           ),
                         ),
                       ),
@@ -551,23 +587,14 @@ class _ControlSurfaceState extends State<ControlSurface> {
                   ),
                 ),
 
-              if (layout.dragLook)
-                Positioned.fromRect(
-                  key: const ValueKey('MIRA'),
-                  rect: displayed(
-                    widget.controls.firstWhere((control) => control.isDragLook),
-                  ),
-                  child: Listener(
-                    behavior: HitTestBehavior.opaque,
-                    onPointerDown: (_) {},
-                    child: widget.controls
-                        .firstWhere((control) => control.isDragLook)
-                        .build(layout),
-                  ),
-                ),
-
               if (!editing && !widget.originalView)
-                settingsShortcut(size, controls.map(displayed).toList()),
+                settingsShortcut(
+                  size,
+                  controls
+                      .where((control) => !control.isDragLook)
+                      .map(displayed)
+                      .toList(),
+                ),
             ],
           ),
         ),

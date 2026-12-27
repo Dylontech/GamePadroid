@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gamepadroid/help.dart';
 import 'settings_mock.dart';
 
 void main() {
@@ -50,6 +51,33 @@ void main() {
       expect(find.text('AJUSTES'), findsOneWidget);
     }
     expect(settings, {'introComplete': true});
+  });
+
+  testWidgets('Help opens from settings and every topic expands', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(640, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    mockSettings({'introComplete': true});
+    await launch(tester);
+    await press(tester, 'Ayuda');
+    for (final topic in helpTopics) {
+      await tester.scrollUntilVisible(
+        find.text(topic.title),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(topic.body), findsNothing);
+      await press(tester, topic.title);
+      expect(find.text(topic.body), findsOneWidget);
+      await press(tester, topic.title);
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('AJUSTES'), findsOneWidget);
   });
 
   testWidgets('Original view is optional, persistent and reversible', (

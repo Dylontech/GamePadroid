@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'controller_style.dart';
 
@@ -34,6 +35,14 @@ class ControlItem {
   final Rect bounds;
   final Widget Function(ControlLayout) build;
 
+  static const minScale = 0.6;
+
+  /// Up to 400%, limited to what fits the 820 x 250 canvas in steps of 5%.
+  double get maxScale {
+    final fit = math.min(820 / bounds.width, 250 / bounds.height);
+    return (math.min(4.0, fit) * 20).floor() / 20;
+  }
+
   bool get isArrow => const {'↑', '←', '→', '↓'}.contains(id);
   bool get isPad => id == 'Cruceta';
   bool get isDragLook => id == 'MIRA';
@@ -42,6 +51,12 @@ class ControlItem {
 }
 
 class ControlLayout {
+  static const specialIds = {
+    'ESPECIAL 1',
+    'ESPECIAL 2',
+    'ESPECIAL 3',
+    'ESPECIAL 4',
+  };
   final positions = <String, Rect>{};
   final shapes = <String, ButtonShape>{};
   final hidden = <String>{};
@@ -56,12 +71,7 @@ class ControlLayout {
   final hitboxes = <String, bool>{};
 
   ControlLayout() {
-    hidden.addAll(const {
-      'ESPECIAL 1',
-      'ESPECIAL 2',
-      'ESPECIAL 3',
-      'ESPECIAL 4',
-    });
+    hidden.addAll(specialIds);
   }
 
   ControlLayout.copy(ControlLayout other) {
@@ -99,8 +109,8 @@ class ControlLayout {
 
   void place(ControlItem item, Rect rect) {
     positions[item.id] = Rect.fromLTWH(
-      rect.left.clamp(0, 820 - rect.width).toDouble(),
-      rect.top.clamp(0, 250 - rect.height).toDouble(),
+      rect.left.clamp(0, math.max(0, 820 - rect.width)).toDouble(),
+      rect.top.clamp(0, math.max(0, 250 - rect.height)).toDouble(),
       rect.width,
       rect.height,
     );
@@ -110,12 +120,6 @@ class ControlLayout {
     Map<String, dynamic> data,
     List<ControlItem> controls,
   ) {
-    hidden.addAll(const {
-      'ESPECIAL 1',
-      'ESPECIAL 2',
-      'ESPECIAL 3',
-      'ESPECIAL 4',
-    });
     double sensitivity(dynamic value) =>
         value is num && value.isFinite ? value.toDouble().clamp(0.5, 2.0) : 1;
     leftSensitivity = sensitivity(data['leftSensitivity']);
@@ -138,6 +142,8 @@ class ControlLayout {
     final savedGlyphs = data['glyphs'];
     final savedToggles = data['toggles'];
     final savedSpecials = data['specials'];
+    // Layouts saved before special buttons existed do not list them as hidden.
+    if (hiddenIds is! List || savedSpecials == null) hidden.addAll(specialIds);
     for (final item in controls) {
       if (hiddenIds is List && hiddenIds.contains(item.id)) hidden.add(item.id);
       if (item.isButton && savedShapes is Map) {
@@ -163,7 +169,10 @@ class ControlLayout {
           values.any((v) => v is! num || !v.isFinite)) {
         continue;
       }
-      final scale = (values[2] as num).toDouble().clamp(0.6, 1.6);
+      final scale = (values[2] as num).toDouble().clamp(
+        ControlItem.minScale,
+        item.maxScale,
+      );
       place(
         item,
         Rect.fromLTWH(

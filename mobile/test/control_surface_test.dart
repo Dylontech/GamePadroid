@@ -7,6 +7,7 @@ import 'settings_mock.dart';
 import 'package:gamepadroid/control_surface.dart';
 import 'package:gamepadroid/controller_style.dart';
 import 'package:gamepadroid/direction_pad.dart';
+import 'package:gamepadroid/gamepad.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -49,6 +50,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> toggle(WidgetTester tester, String option) async {
+    await tester.ensureVisible(find.text(option));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text(option));
+  }
+
   Future<void> edit(WidgetTester tester) async {
     await tap(tester, find.byTooltip('Ajustes'));
     await tap(tester, find.text('EDITAR CONTROLES'));
@@ -82,7 +89,7 @@ void main() {
       await tap(tester, find.byTooltip('Forma del botón'));
       await tap(tester, find.text('Rectangular'));
       await tap(tester, find.text('Sticks y cruceta'));
-      await tap(tester, find.text('Usar cruceta en lugar de flechas'));
+      await toggle(tester, 'Usar cruceta en lugar de flechas');
       await tap(tester, find.text('CANCELAR').last);
       await tap(tester, find.text('GUARDAR'));
       expect(find.byType(DirectionPad), findsOneWidget);
@@ -116,7 +123,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('200%'), findsOneWidget);
     expect(find.text('50%'), findsOneWidget);
-    await tap(tester, find.text('Usar cruceta en lugar de flechas'));
+    await toggle(tester, 'Usar cruceta en lugar de flechas');
     await tap(tester, find.text('LISTO'));
     expect(find.text('Tamaño Cruceta'), findsOneWidget);
     expect(find.byKey(const ValueKey('↑')), findsNothing);
@@ -139,7 +146,7 @@ void main() {
     await edit(tester);
     await tap(tester, find.byKey(const ValueKey('Cruceta')));
     await tap(tester, find.text('Sticks y cruceta'));
-    await tap(tester, find.text('Usar cruceta en lugar de flechas'));
+    await toggle(tester, 'Usar cruceta en lugar de flechas');
     await tap(tester, find.text('LISTO'));
     expect(bounds(tester, '↑'), rectMoreOrLessEquals(arrow));
     await tap(tester, find.text('CANCELAR'));
@@ -201,7 +208,7 @@ void main() {
     await tap(tester, find.byTooltip('Mostrar control'));
     await tap(tester, find.text('GUARDAR'));
     expect(b, findsOneWidget);
-    expect(jsonDecode(stored!)['hidden'], isEmpty);
+    expect(jsonDecode(stored!)['hidden'], isNot(contains('B')));
   });
 
   testWidgets('Circular hitboxes are independent and persist per button', (
@@ -271,6 +278,167 @@ void main() {
     expect(restored.height, closeTo(changed.height, 0.001));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('Buttons grow to 400% and keep their size after reloading', (
+    tester,
+  ) async {
+    await open(tester);
+    await edit(tester);
+    await tap(tester, find.byKey(const ValueKey('A')));
+    await tester.drag(find.byType(Slider), const Offset(500, 0));
+    await tester.pumpAndSettle();
+    expect(bounds(tester, 'A').size, const Size(192, 192));
+    await tap(tester, find.text('GUARDAR'));
+    expect(jsonDecode(stored!)['A'][2], 4);
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+    expect(bounds(tester, 'A').size, const Size(192, 192));
+    final label = tester.widget<Text>(
+      find.descendant(
+        of: find.byKey(const ValueKey('A')),
+        matching: find.text('A'),
+      ),
+    );
+    expect(label.style!.fontSize, 72);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Every control fits the canvas at its maximum size', (
+    tester,
+  ) async {
+    const ids = ['LT', 'LB', 'A', 'HOME', 'L3', 'SELECT', 'L', 'R', 'Cruceta'];
+    stored = jsonEncode({
+      'usePad': true,
+      for (final id in ids) id: [0, 0, 99],
+    });
+    await open(tester);
+    for (final id in ids) {
+      final rect = bounds(tester, id);
+      expect(rect.isFinite, isTrue, reason: id);
+      expect(rect.width, lessThanOrEqualTo(820), reason: id);
+      expect(rect.height, lessThanOrEqualTo(250), reason: id);
+    }
+    expect(bounds(tester, 'LT').size, const Size(392, 176));
+    expect(bounds(tester, 'SELECT').size, const Size(360, 120));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Enlarged stick and D-pad stay centered under the finger', (
+    tester,
+  ) async {
+    stored = jsonEncode({
+      'usePad': true,
+      'L': [0, 0, 1.75],
+      'Cruceta': [300, 0, 1.65],
+    });
+    await open(tester);
+    final stick = find.byWidgetPredicate(
+      (widget) => widget is AnalogStick && widget.label == 'L',
+    );
+    final pad = find.byType(DirectionPad);
+    final moves = <Offset>[];
+    final presses = <int>[];
+    final stickWidget = tester.widget<AnalogStick>(stick);
+    final padWidget = tester.widget<DirectionPad>(pad);
+    // Same nesting as the surface, with recorded outputs.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Row(
+          children: [
+            SizedBox.square(
+              dimension: 245,
+              child: scaledControl(
+                const Size.square(140),
+                AnalogStick(label: stickWidget.label, onChange: moves.add),
+              ),
+            ),
+            SizedBox.square(
+              dimension: 244,
+              child: scaledControl(
+                const Size.square(148),
+                DirectionPad(
+                  appearance: padWidget.appearance,
+                  onChange: presses.add,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.tapAt(tester.getCenter(find.byType(AnalogStick)));
+    expect(moves.every((move) => move == Offset.zero), isTrue);
+    await tester.tapAt(tester.getCenter(pad));
+    expect(presses, isEmpty);
+    await tester.tapAt(tester.getCenter(pad) + const Offset(80, 0));
+    expect(presses, [DirectionPad.right, 0]);
+  });
+
+  testWidgets('Special buttons stay visible after reloading', (tester) async {
+    await open(tester);
+    expect(find.byKey(const ValueKey('ESPECIAL 1')), findsNothing);
+    await edit(tester);
+    await tap(tester, find.byKey(const ValueKey('ESPECIAL 1')));
+    await tap(tester, find.byTooltip('Mostrar control'));
+    await tap(tester, find.text('GUARDAR'));
+    await tester.pumpWidget(const SizedBox());
+    await open(tester);
+    expect(find.byKey(const ValueKey('ESPECIAL 1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ESPECIAL 2')), findsNothing);
+  });
+
+  testWidgets('Hold mode reaches both sticks', (tester) async {
+    stored = jsonEncode({
+      'toggles': ['L', 'R'],
+    });
+    await open(tester);
+    expect(
+      tester
+          .widgetList<AnalogStick>(find.byType(AnalogStick))
+          .map((stick) => stick.toggle),
+      [true, true],
+    );
+  });
+
+  for (final original in [false, true]) {
+    testWidgets('Buttons work over drag to look (original view: $original)', (
+      tester,
+    ) async {
+      mockSettings({'introComplete': true, 'originalView': original});
+      stored = jsonEncode({'dragLook': true});
+      final sender = PadSender();
+      await tester.pumpWidget(testApp(sender: sender));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('PROBAR'));
+      await tap(tester, find.text('PROBAR'));
+      const buttons = {'A': 0, 'B': 1, 'X': 2, 'Y': 3, 'RB': 5};
+      for (final entry in buttons.entries) {
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byKey(ValueKey(entry.key))),
+        );
+        expect(sender.state.buttons, 1 << entry.value, reason: entry.key);
+        await gesture.up();
+      }
+      final area = tester.getRect(find.byType(DragLook));
+      final surface = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(ControlSurface),
+              matching: find.byType(FittedBox),
+            )
+            .first,
+      );
+      expect(area.bottom, closeTo(surface.bottom, 1));
+      final look = await tester.startGesture(
+        area.bottomCenter - const Offset(0, 5),
+      );
+      await look.moveBy(const Offset(0, -40));
+      expect(sender.state.ry, greaterThan(0));
+      await look.up();
+      expect(sender.state.ry, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('Cancel restores layout and dragging stays within the canvas', (
     tester,

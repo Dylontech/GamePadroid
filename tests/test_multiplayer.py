@@ -51,6 +51,15 @@ class MultiplayerTests(unittest.TestCase):
         self.assertTrue(all(d.closed for d in self.devices))
         self.assertEqual(self.pool.update(('new', 1), 1, GamepadState(), 14), 1)
 
+    def test_restarted_phone_recovers_its_slot_from_a_new_port(self):
+        self.pool.update(('phone', 1), 500, GamepadState(), 0)
+        self.pool.update(('other', 1), 1, GamepadState(), 1.4)
+        self.pool.expire(1.5)
+        self.assertEqual(self.pool.update(('phone', 2), 0, GamepadState(buttons=1), 2), 1)
+        self.assertEqual(len(self.devices), 2)
+        self.assertEqual(self.devices[0].updates[-1].buttons, 1)
+        self.assertEqual(len(self.pool.snapshot()), 2)
+
     def test_close_releases_every_controller(self):
         for i in range(4):
             self.pool.update(('ip', i), 1, GamepadState(buttons=1), 0)

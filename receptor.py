@@ -78,8 +78,11 @@ def run_receiver(
             now = time.monotonic()
             players.expire(now)
             try:
-                data, address = sock.recvfrom(64)
-            except socket.timeout:
+                # Windows raises an error when a datagram exceeds the buffer.
+                data, address = sock.recvfrom(65535)
+            except (socket.timeout, ConnectionResetError):
+                # Windows reports replies to a phone that already closed its
+                # port as a reset on the next read; the socket stays usable.
                 data = None
             if data is not None:
                 try:

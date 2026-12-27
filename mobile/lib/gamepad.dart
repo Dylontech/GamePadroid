@@ -32,6 +32,7 @@ class PadSender {
   Timer? _timer;
   InternetAddress? _host;
   int _port = 9876, _sequence = 0;
+  int _localPort = 0, _run = 0;
   int? player;
   DateTime? _lastReply;
   void Function(String)? onError;
@@ -50,7 +51,13 @@ class PadSender {
     }
     _host = address;
     _port = port;
-    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    final run = _run;
+    final socket = await _bind();
+    if (run != _run) {
+      socket.close();
+      throw StateError('Conexión cancelada.');
+    }
+    _localPort = socket.port;
     _socket = socket;
     final confirmed = Completer<void>();
     socket.listen(
@@ -111,6 +118,15 @@ class PadSender {
     }
   }
 
+  /// Reuses the local port so the PC recognizes the same controller.
+  Future<RawDatagramSocket> _bind() async {
+    try {
+      return await RawDatagramSocket.bind(InternetAddress.anyIPv4, _localPort);
+    } on SocketException {
+      return RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    }
+  }
+
   void _failed(Object error) {
     _timer?.cancel();
     _socket?.close();
@@ -136,6 +152,7 @@ class PadSender {
   }
 
   void stop() {
+    _run++;
     _timer?.cancel();
     neutral();
     _socket?.close();

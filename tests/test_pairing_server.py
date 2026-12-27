@@ -51,6 +51,40 @@ class ServerTests(unittest.TestCase):
             self.assertFalse(worker.is_alive())
             self.assertTrue(all(d.closed for d in devices))
 
+    def test_receiver_survives_windows_connection_reset(self):
+        resets = []
+
+        class ResettingSocket(socket.socket):
+            def recvfrom(self, *args):
+                if not resets:
+                    resets.append(True)
+                    raise ConnectionResetError(10054, 'reset')
+                return super().recvfrom(*args)
+
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        ready, stop = threading.Event(), threading.Event()
+        args = argparse.Namespace(backend='none', host='127.0.0.1', port=port,
+                                  timeout=1, monitor=False, verbose=False)
+        client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        client.settimeout(2)
+        with patch.object(receptor.socket, 'socket', ResettingSocket):
+            worker = threading.Thread(target=receptor.run_receiver, args=(args,), kwargs={
+                'stop_event': stop, 'on_status': lambda status: ready.set() if status == 'listening' else None,
+                'on_log': lambda message: None}, daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(ready.wait(2))
+                client.sendto(b'x' * 5000, ('127.0.0.1', port))
+                client.sendto(pack(GamepadState(), 1), ('127.0.0.1', port))
+                self.assertEqual(client.recv(64), b'GPAD:1')
+                self.assertTrue(resets)
+            finally:
+                stop.set()
+                worker.join(3)
+                client.close()
+
     def test_qr_matches_selected_local_ip_and_active_port(self):
         snapshot = dict(ips=['192.168.1.50'], host='0.0.0.0', port=9988, status='listening')
         server = ThreadingHTTPServer(('127.0.0.1', 0), interfaz.RequestHandler)

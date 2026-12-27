@@ -26,6 +26,12 @@ class Players:
     def update(self, address, sequence, state, now):
         player = self.players.get(address)
         if player is None:
+            # A phone that restarted uses a new port: give it back its slot.
+            previous = next((a for a, p in self.players.items()
+                             if a[0] == address[0] and not p.connected), None)
+            if previous is not None:
+                player = self.players[address] = self.players.pop(previous)
+        if player is None:
             used = {p.slot for p in self.players.values()}
             slot = next((n for n in range(1, MAX_PLAYERS + 1) if n not in used), None)
             if slot is None:

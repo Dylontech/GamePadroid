@@ -16,8 +16,19 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "load" -> result.success(mapOf(
                         "introComplete" to preferences.getBoolean("introComplete", false),
-                        "originalView" to preferences.getBoolean("originalView", false)
+                        "originalView" to preferences.getBoolean("originalView", false),
+                        "lastAddress" to preferences.getString("lastAddress", null)
                     ))
+                    "lastAddress" -> {
+                        val address = call.arguments as? String
+                        if (address == null) {
+                            result.error("INVALID", "Missing address", null)
+                        } else if (preferences.edit().putString("lastAddress", address).commit()) {
+                            result.success(null)
+                        } else {
+                            result.error("SAVE_FAILED", "Could not save address", null)
+                        }
+                    }
                     "introComplete", "originalView" -> {
                         val value = call.arguments as? Boolean
                         if (value == null) {

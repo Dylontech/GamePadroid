@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'gamepad.dart';
 import 'guide.dart';
+import 'help.dart';
 import 'controller_style.dart';
 import 'control_layout.dart';
 import 'control_surface.dart';
@@ -48,17 +49,22 @@ class GamePadroid extends StatelessWidget {
 }
 
 class ControllerPage extends StatefulWidget {
-  const ControllerPage({super.key});
+  const ControllerPage({super.key, this.sender});
+
+  /// Replaces the UDP sender in tests.
+  final PadSender? sender;
   @override
   State<ControllerPage> createState() => _ControllerPageState();
 }
 
 class _ControllerPageState extends State<ControllerPage>
     with WidgetsBindingObserver {
-  final sender = PadSender();
+  late final sender = widget.sender ?? PadSender();
   final host = TextEditingController();
   final port = TextEditingController(text: '9876');
   bool editing = true, busy = false;
+  bool reconnect = false;
+  int attempt = 0;
   String? error;
   int generation = 0;
   int editRequest = 0;
@@ -126,11 +132,21 @@ class _ControllerPageState extends State<ControllerPage>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
-      sender.stop();
+      reconnect = reconnect || sender.active || busy;
       setState(() {
+        cancelConnection();
         generation++;
       });
+    } else if (reconnect) {
+      reconnect = false;
+      connect();
     }
+  }
+
+  void cancelConnection() {
+    attempt++;
+    busy = false;
+    sender.stop();
   }
 
   @override
@@ -144,6 +160,7 @@ class _ControllerPageState extends State<ControllerPage>
   }
 
   Future<void> connect() async {
+    final current = ++attempt;
     setState(() {
       busy = true;
       error = null;
@@ -154,26 +171,46 @@ class _ControllerPageState extends State<ControllerPage>
         sender.stop();
         return;
       }
+      if (current != attempt) return;
       setState(() {
         editing = false;
         generation++;
       });
+      rememberAddress();
     } catch (e) {
-      if (mounted) {
+      if (mounted && current == attempt) {
         setState(() {
+          editing = true;
           error = e is FormatException
               ? e.message.toString()
               : 'No se pudo abrir la conexión: $e';
         });
       }
     } finally {
-      if (mounted) {
+      if (mounted && current == attempt) {
         setState(() {
           busy = false;
         });
       }
     }
   }
+
+  Future<void> rememberAddress() async {
+    try {
+      await settingsStorage.invokeMethod<void>(
+        'lastAddress',
+        '${host.text.trim()}:${port.text}',
+      );
+    } catch (_) {
+      // Only a convenience: the connection already works.
+    }
+  }
+
+  String get status => sender.active && !busy
+      ? 'MANDO ${sender.player ?? "…"}'
+      : busy
+      ? 'CONECTANDO…'
+      : 'MODO PRUEBA';
 
   Future<void> scanQr() async {
     sender.stop();
@@ -256,15 +293,23 @@ class _ControllerPageState extends State<ControllerPage>
   GuideSection? intro;
 
   Future<void> loadSettings() async {
-    Map<String, bool>? values;
+    Map<String, dynamic>? values;
     try {
-      values = await settingsStorage.invokeMapMethod<String, bool>('load');
+      values = await settingsStorage.invokeMapMethod<String, dynamic>('load');
     } catch (_) {
       // Without preferences the first-run screens still work.
     }
     if (!mounted) return;
     setState(() {
       originalView = values?['originalView'] ?? false;
+      final address = values?['lastAddress'];
+      if (address is String && host.text.isEmpty) {
+        final parts = address.split(':');
+        if (parts.length == 2) {
+          host.text = parts[0];
+          port.text = parts[1];
+        }
+      }
       if (values?['introComplete'] != true) intro = GuideSection.welcome;
       loadingSettings = false;
     });
@@ -303,8 +348,8 @@ class _ControllerPageState extends State<ControllerPage>
   }
 
   void openSettings() {
-    sender.stop();
     setState(() {
+      cancelConnection();
       editing = true;
       generation++;
     });
@@ -354,9 +399,7 @@ class _ControllerPageState extends State<ControllerPage>
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      sender.active
-                          ? 'MANDO ${sender.player ?? "…"}'
-                          : 'MODO PRUEBA',
+                      status,
                       style: TextStyle(
                         color: sender.active ? mint : paper,
                         fontSize: 11,
@@ -433,7 +476,7 @@ class _ControllerPageState extends State<ControllerPage>
     final surface = ControlSurface(
       originalView: originalView,
       onSettings: openSettings,
-      status: sender.active ? 'MANDO ${sender.player ?? "…"}' : 'MODO PRUEBA',
+      status: status,
       editRequest: editRequest,
       generation: generation,
       onEdit: sender.neutral,
@@ -567,6 +610,7 @@ class _ControllerPageState extends State<ControllerPage>
           const Rect.fromLTWH(510, 60, 140, 140),
           (layout) => AnalogStick(
             sensitivity: layout.rightSensitivity,
+            toggle: layout.isToggle('R'),
             appearance: appearance,
             label: 'R',
             onChange: (offset) {
@@ -816,6 +860,16 @@ class _ControllerPageState extends State<ControllerPage>
                                 TextButton(
                                   onPressed: busy
                                       ? null
+                                      : () => Navigator.of(context).push<void>(
+                                          MaterialPageRoute(
+                                            builder: (_) => const HelpPage(),
+                                          ),
+                                        ),
+                                  child: const Text('Ayuda'),
+                                ),
+                                TextButton(
+                                  onPressed: busy
+                                      ? null
                                       : () => showGuide(GuideSection.welcome),
                                   child: const Text('Bienvenida'),
                                 ),
@@ -852,19 +906,19 @@ class ShapedHitTestBox extends SingleChildRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderShapedHitTestBox(round);
+      RenderShapedHitTestBox(round);
 
   @override
   void updateRenderObject(
     BuildContext context,
-    _RenderShapedHitTestBox renderObject,
+    RenderShapedHitTestBox renderObject,
   ) {
     renderObject.round = round;
   }
 }
 
-class _RenderShapedHitTestBox extends RenderProxyBox {
-  _RenderShapedHitTestBox(this.round);
+class RenderShapedHitTestBox extends RenderProxyBox {
+  RenderShapedHitTestBox(this.round);
 
   bool round;
 
@@ -985,60 +1039,72 @@ class _TouchKeyState extends State<TouchKey> {
             }
             update(e.pointer, false);
           },
-          child: Transform.translate(
-            offset: widget.aimStick ? aimPosition * 18 : Offset.zero,
-            child: Container(
-              width: widget.hitboxRound
-                  ? math.min(widget.width, widget.height) *
-                        (widget.aimStick && pressed ? 1.20 : 1)
-                  : (widget.aimStick && pressed
-                        ? widget.width * 1.20
-                        : widget.width),
-              height: widget.hitboxRound
-                  ? math.min(widget.width, widget.height) *
-                        (widget.aimStick && pressed ? 1.20 : 1)
-                  : (widget.aimStick && pressed
-                        ? widget.height * 1.20
-                        : widget.height),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: pressed ? color : style.button,
-                shape: widget.shape == ButtonShape.round
-                    ? BoxShape.circle
-                    : BoxShape.rectangle,
-                borderRadius: widget.shape == ButtonShape.round
-                    ? null
-                    : BorderRadius.circular(
-                        widget.shape.radius ?? style.radius(widget.label),
-                      ),
-                border: Border.all(
-                  color: color,
-                  width: style == ControllerStyle.minimal ? 1 : 2,
-                ),
-                boxShadow: pressed || style == ControllerStyle.minimal
-                    ? []
-                    : const [
-                        BoxShadow(color: Colors.black, offset: Offset(3, 3)),
-                      ],
-              ),
-              child: widget.glyph.icon == null
-                  ? Text(
-                      style.label(widget.label),
-                      style: TextStyle(
-                        fontFamily: style == ControllerStyle.arcade
-                            ? 'monospace'
-                            : 'sans-serif',
-                        color: pressed ? style.button : color,
-                        fontSize: widget.height < 40 ? 11 : 18,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    )
-                  : Icon(
-                      widget.glyph.icon,
-                      color: pressed ? style.button : color,
-                      size: widget.height < 40 ? 14 : 22,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = constraints.hasTightHeight
+                  ? constraints.maxHeight / widget.height
+                  : 1.0;
+              return Transform.translate(
+                offset: widget.aimStick ? aimPosition * 18 : Offset.zero,
+                child: Container(
+                  width: widget.hitboxRound
+                      ? math.min(widget.width, widget.height) *
+                            (widget.aimStick && pressed ? 1.20 : 1)
+                      : (widget.aimStick && pressed
+                            ? widget.width * 1.20
+                            : widget.width),
+                  height: widget.hitboxRound
+                      ? math.min(widget.width, widget.height) *
+                            (widget.aimStick && pressed ? 1.20 : 1)
+                      : (widget.aimStick && pressed
+                            ? widget.height * 1.20
+                            : widget.height),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: pressed ? color : style.button,
+                    shape: widget.shape == ButtonShape.round
+                        ? BoxShape.circle
+                        : BoxShape.rectangle,
+                    borderRadius: widget.shape == ButtonShape.round
+                        ? null
+                        : BorderRadius.circular(
+                            (widget.shape.radius ??
+                                    style.radius(widget.label)) *
+                                scale,
+                          ),
+                    border: Border.all(
+                      color: color,
+                      width: style == ControllerStyle.minimal ? 1 : 2,
                     ),
-            ),
+                    boxShadow: pressed || style == ControllerStyle.minimal
+                        ? []
+                        : const [
+                            BoxShadow(
+                              color: Colors.black,
+                              offset: Offset(3, 3),
+                            ),
+                          ],
+                  ),
+                  child: widget.glyph.icon == null
+                      ? Text(
+                          style.label(widget.label),
+                          style: TextStyle(
+                            fontFamily: style == ControllerStyle.arcade
+                                ? 'monospace'
+                                : 'sans-serif',
+                            color: pressed ? style.button : color,
+                            fontSize: (widget.height < 40 ? 11 : 18) * scale,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        )
+                      : Icon(
+                          widget.glyph.icon,
+                          color: pressed ? style.button : color,
+                          size: (widget.height < 40 ? 14 : 22) * scale,
+                        ),
+                ),
+              );
+            },
           ),
         ),
       ),

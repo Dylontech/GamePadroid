@@ -44,46 +44,61 @@ Future<bool> editSticks(BuildContext context, ControlLayout layout) async {
           insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
           child: SizedBox(
             width: 440,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Sensibilidad de los sticks',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  sensitivity('Izquierdo', left, (value) => left = value),
-                  sensitivity('Derecho', right, (value) => right = value),
-                  sensitivity('RT', rt, (value) => rt = value),
-                  if (dragLook)
-                    sensitivity(
-                      'Drag to look',
-                      dragLookSensitivity,
-                      (value) => dragLookSensitivity = value,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Sensibilidad de los sticks',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        sensitivity('Izquierdo', left, (value) => left = value),
+                        sensitivity('Derecho', right, (value) => right = value),
+                        sensitivity('RT', rt, (value) => rt = value),
+                        if (dragLook)
+                          sensitivity(
+                            'Drag to look',
+                            dragLookSensitivity,
+                            (value) => dragLookSensitivity = value,
+                          ),
+                        const Divider(height: 8),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('RT funciona como stick'),
+                          subtitle: const Text(
+                            'Mantén RT y arrastra para apuntar.',
+                          ),
+                          value: rtAimStick,
+                          onChanged: (value) =>
+                              update(() => rtAimStick = value),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Usar cruceta en lugar de flechas'),
+                          value: pad,
+                          onChanged: (value) => update(() => pad = value),
+                        ),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Drag to look'),
+                          subtitle: const Text(
+                            'Usa toda la mitad derecha para mover la mira.',
+                          ),
+                          value: dragLook,
+                          onChanged: (value) => update(() => dragLook = value),
+                        ),
+                      ],
                     ),
-                  const Divider(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('RT funciona como stick'),
-                    subtitle: const Text('Mantén RT y arrastra para apuntar.'),
-                    value: rtAimStick,
-                    onChanged: (value) => update(() => rtAimStick = value),
                   ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Usar cruceta en lugar de flechas'),
-                    value: pad,
-                    onChanged: (value) => update(() => pad = value),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Drag to look'),
-                    subtitle: const Text('Usa toda la mitad derecha para mover la mira.'),
-                    value: dragLook,
-                    onChanged: (value) => update(() => dragLook = value),
-                  ),
-                  Row(
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                  child: Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       TextButton(
@@ -96,8 +111,8 @@ Future<bool> editSticks(BuildContext context, ControlLayout layout) async {
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         );

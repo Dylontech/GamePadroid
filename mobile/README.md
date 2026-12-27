@@ -19,6 +19,9 @@ el PC confirma la conexión. Hasta cuatro teléfonos pueden escanear el mismo QR
 y jugar con mandos independientes. Ambos dispositivos deben estar en la misma
 red; el juego debe admitir varios jugadores locales.
 
+La app recuerda la última IP y el último puerto que funcionaron. Si sales de la
+app mientras estás conectado, al volver se reconecta sola.
+
 Si no tienes cámara o no quieres conceder permiso, escribe la IP y el puerto
 manualmente. Para escanear se usa `mobile_scanner` con lector incluido en el APK.
 No se suben imágenes ni se necesita un servicio externo para leer el QR.
@@ -55,7 +58,8 @@ las funciones y la distribución personalizada de los controles se conservan.
 1. Conecta al PC o pulsa **PROBAR** para usar el modo de prueba.
 2. Abre **Ajustes** (engranaje) y pulsa **EDITAR CONTROLES**.
 3. Toca y arrastra un botón o stick para moverlo. Usa **Tamaño** para ajustar
-   el control seleccionado entre el 60 % y el 160 % de su tamaño original.
+   el control seleccionado entre el 60 % y el 400 % de su tamaño original
+   (los sticks hasta el 175 % y la cruceta hasta el 165 %, lo que cabe en pantalla).
 4. En **Sticks y cruceta**, ajusta la sensibilidad izquierda y derecha por
    separado (50 % a 200 %). El 100 % conserva la respuesta original. Una
    sensibilidad menor da más precisión cerca del centro sin perder el alcance

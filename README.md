@@ -52,6 +52,13 @@ el sistema donde se construya; para distribuir usa el de GitHub Actions.
 Conecta el móvil y el PC a la misma red y escanea el QR que aparece al abrir la
 aplicación. La opción «Solo diagnóstico» funciona sin controlador virtual.
 
+## Ayuda: dos jugadores o stick que no responde en Steam
+
+Si un juego de Steam crea dos jugadores al pulsar A o ignora el stick, suele ser
+Steam Input. Cierra el juego, haz clic derecho en él → **Propiedades → Mando** →
+**Desactivar Steam Input**, conecta el teléfono y vuelve a abrirlo. Hazlo solo en
+los juegos que fallen. En la app, **Ajustes → Ayuda** reúne más soluciones.
+
 ## QR y varios jugadores
 
 Actualiza tanto el receptor de PC como la app Android. Inicia el receptor en
