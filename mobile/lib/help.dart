@@ -59,6 +59,14 @@ const helpTopics = [
         'Si un control queda tapado, elígelo en la lista «Tamaño». El ojo lo oculta o lo muestra. Pulsa GUARDAR al terminar.',
   ),
   (
+    icon: Icons.bookmarks_outlined,
+    title: 'Guardar los controles de cada juego',
+    body:
+        'Coloca los controles en EDITAR CONTROLES y pulsa GUARDAR. Después, en Ajustes → MIS CONFIGURACIONES, pulsa GUARDAR ACTUAL y escribe el nombre del juego.\n\n'
+        'Toca una configuración para recuperar sus posiciones, tamaños, formas y sensibilidad. Abrirla cambia los controles que usas ahora: guárdalos antes si quieres conservarlos.\n\n'
+        'Si después mueves algo, elige «Reemplazar con los actuales» en el menú ⋮ para actualizarla.',
+  ),
+  (
     icon: Icons.my_location,
     title: 'Apuntar arrastrando el dedo',
     body:

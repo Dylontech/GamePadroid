@@ -87,8 +87,22 @@ Activa **Ajustes → Vista original** para recuperar las barras superior e
 inferior. Desactívala para volver a pantalla completa. Ambas vistas comparten
 la distribución de los controles y la app recuerda la vista elegida.
 
+### Una configuración para cada juego
+
+1. Coloca los controles en **EDITAR CONTROLES** y pulsa **GUARDAR**.
+2. Abre **Ajustes → MIS CONFIGURACIONES**, pulsa **GUARDAR ACTUAL** y escribe un
+   nombre, por ejemplo el del juego.
+3. Toca una configuración de la lista para recuperarla. Se restauran posiciones,
+   tamaños, formas, iconos, visibilidad, acciones especiales y sensibilidad.
+
+Abrir una configuración sustituye los controles en uso; guárdalos antes si
+quieres conservarlos. Los cambios posteriores no alteran la configuración
+guardada: usa **⋮ → Reemplazar con los actuales** para actualizarla. En ese menú
+también puedes cambiarle el nombre o eliminarla. La apariencia (Xbox,
+PlayStation…) es común a todas.
+
 El guardado es local en Android; desinstalar la app o borrar sus datos elimina
-la distribución guardada.
+la distribución y las configuraciones guardadas.
 
 ## Getting Started
 

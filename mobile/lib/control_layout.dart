@@ -1,6 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'controller_style.dart';
+
+/// Holds the layout in use.
+const layoutStorage = MethodChannel('gamepadroid/layout');
 
 class SpecialAction {
   const SpecialAction({this.buttons = const [], this.dragLook = false});

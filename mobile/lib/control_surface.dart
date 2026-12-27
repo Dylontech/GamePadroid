@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'control_layout.dart';
 import 'controller_style.dart';
@@ -24,6 +23,7 @@ class ControlSurface extends StatefulWidget {
     required this.originalView,
     this.generation = 0,
     this.editRequest = 0,
+    this.openedLayout,
   });
   final List<ControlItem> controls;
   final VoidCallback onEdit, onSettings;
@@ -32,12 +32,14 @@ class ControlSurface extends StatefulWidget {
   final int generation;
   final int editRequest;
 
+  /// Replaces the current layout whenever a new instance arrives.
+  final Map<String, dynamic>? openedLayout;
+
   @override
   State<ControlSurface> createState() => _ControlSurfaceState();
 }
 
 class _ControlSurfaceState extends State<ControlSurface> {
-  static const storage = MethodChannel('gamepadroid/layout');
   ControlLayout layout = ControlLayout();
   late ControlLayout saved;
   bool toolsBelow = false, dragging = false;
@@ -67,12 +69,17 @@ class _ControlSurfaceState extends State<ControlSurface> {
   @override
   void didUpdateWidget(covariant ControlSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final opened = widget.openedLayout;
+    if (opened != null && !identical(opened, oldWidget.openedLayout)) {
+      layout = ControlLayout.fromJson(opened, widget.controls);
+      epoch++;
+    }
     if (widget.editRequest != oldWidget.editRequest && !loading) beginEditing();
   }
 
   Future<void> load() async {
     try {
-      final raw = await storage.invokeMethod<String>('load');
+      final raw = await layoutStorage.invokeMethod<String>('load');
       if (raw != null) {
         layout = ControlLayout.fromJson(jsonDecode(raw), widget.controls);
       }
@@ -91,7 +98,7 @@ class _ControlSurfaceState extends State<ControlSurface> {
     setState(() => saving = true);
     try {
       final data = layout.toJson(widget.controls);
-      await storage.invokeMethod<void>('save', jsonEncode(data));
+      await layoutStorage.invokeMethod<void>('save', jsonEncode(data));
       if (mounted) {
         setState(() {
           editing = false;

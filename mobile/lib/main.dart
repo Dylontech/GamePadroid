@@ -10,6 +10,7 @@ import 'control_layout.dart';
 import 'control_surface.dart';
 import 'direction_pad.dart';
 import 'pairing.dart';
+import 'profiles.dart';
 import 'qr_scanner.dart';
 
 const ink = Color(0xff101522);
@@ -290,6 +291,7 @@ class _ControllerPageState extends State<ControllerPage>
 
   bool loadingSettings = true, savingSettings = false;
   bool originalView = false;
+  Map<String, dynamic>? openedLayout;
   GuideSection? intro;
 
   Future<void> loadSettings() async {
@@ -354,6 +356,250 @@ class _ControllerPageState extends State<ControllerPage>
       generation++;
     });
   }
+
+  Future<void> openProfiles(List<ControlItem> controls) async {
+    final layout = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(builder: (_) => ProfilesPage(controls: controls)),
+    );
+    if (!mounted || layout == null) return;
+    setState(() => openedLayout = layout);
+  }
+
+  Widget sectionTitle(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Text(
+      text,
+      style: const TextStyle(
+        color: Color(0xffa2adc1),
+        fontSize: 12,
+        letterSpacing: 2,
+      ),
+    ),
+  );
+
+  Widget connectionSettings() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      sectionTitle('CONEXIÓN'),
+      FilledButton.icon(
+        onPressed: busy ? null : scanQr,
+        icon: const Icon(Icons.qr_code_scanner),
+        label: const Text('ESCANEAR QR'),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: host,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'IP del PC',
+                hintText: '192.168.1.50',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 84,
+            child: TextField(
+              controller: port,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Puerto',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ),
+        ],
+      ),
+      if (error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            error!,
+            style: const TextStyle(color: Color(0xffff868a), fontSize: 12),
+          ),
+        ),
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          TextButton(
+            onPressed: busy ? null : () => setState(() => editing = false),
+            child: const Text('PROBAR'),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton(
+              onPressed: busy ? null : connect,
+              child: Text(busy ? 'ABRIENDO…' : 'CONECTAR →'),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'Inicia el receptor en el PC, en la misma red. Hasta 4 teléfonos, cada uno con su mando.',
+        style: TextStyle(color: Color(0xffa2adc1), fontSize: 11, height: 1.4),
+      ),
+    ],
+  );
+
+  Widget controlSettings(List<ControlItem> controls) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      sectionTitle('CONTROLES'),
+      OutlinedButton.icon(
+        onPressed: busy
+            ? null
+            : () => setState(() {
+                editing = false;
+                editRequest++;
+              }),
+        icon: const Icon(Icons.open_with),
+        label: const Text('EDITAR CONTROLES'),
+      ),
+      OutlinedButton.icon(
+        onPressed: busy ? null : () => openProfiles(controls),
+        icon: const Icon(Icons.bookmarks_outlined),
+        label: const Text('MIS CONFIGURACIONES'),
+      ),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<ControllerStyle>(
+        key: ValueKey(appearance),
+        initialValue: appearance,
+        isExpanded: true,
+        decoration: const InputDecoration(
+          labelText: 'Apariencia del control',
+          border: OutlineInputBorder(),
+          isDense: true,
+        ),
+        items: [
+          for (final style in ControllerStyle.values)
+            DropdownMenuItem(value: style, child: Text(style.title)),
+        ],
+        onChanged: busy || appearanceLoading || appearanceSaving
+            ? null
+            : (value) {
+                if (value != null) changeAppearance(value);
+              },
+      ),
+      Material(
+        color: panel,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Vista original'),
+          subtitle: const Text('Barras superior e inferior'),
+          value: originalView,
+          onChanged: busy || savingSettings
+              ? null
+              : (value) => saveSetting(
+                  'originalView',
+                  value,
+                  apply: () {
+                    originalView = value;
+                    editRequest = 0;
+                  },
+                ),
+        ),
+      ),
+    ],
+  );
+
+  /// Connection and controls sit side by side to fit a phone in landscape.
+  Widget settingsPanel(List<ControlItem> controls) => ColoredBox(
+    color: const Color(0xe6101522),
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 600;
+        return Center(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              MediaQuery.viewInsetsOf(context).bottom + 8,
+            ),
+            child: Container(
+              width: wide ? 760 : 460,
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              decoration: BoxDecoration(
+                color: panel,
+                border: Border.all(color: mint, width: 3),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        'AJUSTES',
+                        style: TextStyle(
+                          color: mint,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Wrap(
+                        children: [
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => Navigator.of(context).push<void>(
+                                    MaterialPageRoute(
+                                      builder: (_) => const HelpPage(),
+                                    ),
+                                  ),
+                            child: const Text('Ayuda'),
+                          ),
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => showGuide(GuideSection.welcome),
+                            child: const Text('Bienvenida'),
+                          ),
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => showGuide(GuideSection.terms),
+                            child: const Text('Términos y condiciones'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  if (wide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: connectionSettings()),
+                        const SizedBox(width: 28),
+                        Expanded(child: controlSettings(controls)),
+                      ],
+                    )
+                  else ...[
+                    connectionSettings(),
+                    const Divider(height: 24),
+                    controlSettings(controls),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
 
   Widget originalFrame(Widget surface) => LayoutBuilder(
     builder: (context, constraints) => SizedBox(
@@ -478,6 +724,7 @@ class _ControllerPageState extends State<ControllerPage>
       onSettings: openSettings,
       status: status,
       editRequest: editRequest,
+      openedLayout: openedLayout,
       generation: generation,
       onEdit: sender.neutral,
       controls: [
@@ -688,206 +935,7 @@ class _ControllerPageState extends State<ControllerPage>
                 child: ColoredBox(color: appearance.surface, child: surface),
               ),
             if (editing)
-              Positioned.fill(
-                child: ColoredBox(
-                  color: const Color(0xe6101522),
-                  child: Center(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(
-                        24,
-                        12,
-                        24,
-                        MediaQuery.viewInsetsOf(context).bottom + 12,
-                      ),
-                      child: Container(
-                        width: 460,
-                        padding: const EdgeInsets.all(22),
-                        decoration: BoxDecoration(
-                          color: panel,
-                          border: Border.all(color: mint, width: 3),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              'AJUSTES',
-                              style: TextStyle(
-                                color: mint,
-                                fontSize: 20,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            DropdownButtonFormField<ControllerStyle>(
-                              key: ValueKey(appearance),
-                              initialValue: appearance,
-                              decoration: const InputDecoration(
-                                labelText: 'Apariencia del control',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: [
-                                for (final style in ControllerStyle.values)
-                                  DropdownMenuItem(
-                                    value: style,
-                                    child: Text(style.title),
-                                  ),
-                              ],
-                              onChanged:
-                                  busy || appearanceLoading || appearanceSaving
-                                  ? null
-                                  : (value) {
-                                      if (value != null) {
-                                        changeAppearance(value);
-                                      }
-                                    },
-                            ),
-                            TextButton.icon(
-                              onPressed: busy
-                                  ? null
-                                  : () => setState(() {
-                                      editing = false;
-                                      editRequest++;
-                                    }),
-                              icon: const Icon(Icons.open_with),
-                              label: const Text('EDITAR CONTROLES'),
-                            ),
-                            const SizedBox(height: 10),
-                            const Text(
-                              'Android + PC en la misma red Wi-Fi.\nInicia el receptor y escanea su QR o escribe la IP.',
-                              style: TextStyle(fontSize: 12, height: 1.6),
-                            ),
-                            const SizedBox(height: 16),
-                            FilledButton.icon(
-                              onPressed: busy ? null : scanQr,
-                              icon: const Icon(Icons.qr_code_scanner),
-                              label: const Text('ESCANEAR QR'),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: host,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    decoration: const InputDecoration(
-                                      labelText: 'IP del PC',
-                                      hintText: '192.168.1.50',
-                                      border: OutlineInputBorder(),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                SizedBox(
-                                  width: 96,
-                                  child: TextField(
-                                    controller: port,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Puerto',
-                                      border: OutlineInputBorder(),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (error != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: Text(
-                                  error!,
-                                  style: const TextStyle(
-                                    color: Color(0xffff868a),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'El PC confirmará tu número de mando. Cada teléfono controla un mando independiente (máximo 4).',
-                              style: TextStyle(
-                                color: Color(0xffa2adc1),
-                                fontSize: 11,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                TextButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => setState(() {
-                                          editing = false;
-                                        }),
-                                  child: const Text('PROBAR'),
-                                ),
-                                const Spacer(),
-                                FilledButton(
-                                  onPressed: busy ? null : connect,
-                                  child: Text(
-                                    busy ? 'ABRIENDO…' : 'CONECTAR →',
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const Divider(),
-                            Material(
-                              color: panel,
-                              child: SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text('Vista original'),
-                                subtitle: const Text(
-                                  'Mostrar las barras superior e inferior',
-                                ),
-                                value: originalView,
-                                onChanged: busy || savingSettings
-                                    ? null
-                                    : (value) => saveSetting(
-                                        'originalView',
-                                        value,
-                                        apply: () {
-                                          originalView = value;
-                                          editRequest = 0;
-                                        },
-                                      ),
-                              ),
-                            ),
-                            Wrap(
-                              children: [
-                                TextButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => Navigator.of(context).push<void>(
-                                          MaterialPageRoute(
-                                            builder: (_) => const HelpPage(),
-                                          ),
-                                        ),
-                                  child: const Text('Ayuda'),
-                                ),
-                                TextButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => showGuide(GuideSection.welcome),
-                                  child: const Text('Bienvenida'),
-                                ),
-                                TextButton(
-                                  onPressed: busy
-                                      ? null
-                                      : () => showGuide(GuideSection.terms),
-                                  child: const Text('Términos y condiciones'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              Positioned.fill(child: settingsPanel(surface.controls)),
           ],
         ),
       ),

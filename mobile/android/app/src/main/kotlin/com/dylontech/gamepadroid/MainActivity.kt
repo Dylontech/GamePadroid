@@ -84,5 +84,22 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "gamepadroid/profiles")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "load" -> result.success(preferences.getString("profiles_v1", null))
+                    "save" -> {
+                        val profiles = call.arguments as? String
+                        if (profiles == null) {
+                            result.error("INVALID", "Missing profiles", null)
+                        } else if (preferences.edit().putString("profiles_v1", profiles).commit()) {
+                            result.success(null)
+                        } else {
+                            result.error("SAVE_FAILED", "Could not save profiles", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
     }
 }
